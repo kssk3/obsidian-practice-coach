@@ -10,10 +10,11 @@ const origin = "http://127.0.0.1:4310";
 const host = { host: "127.0.0.1:4310" };
 const attempt = { attemptId: "attempt-1", exerciseId: "q-before", quizRevision: "v1", answerOption: "wrong" };
 
-function setup() {
+function setup(serverOrigin = origin, onAuthDenied?: (reason: string) => void) {
   let writes = 0;
   const app = createHttpApp({
-    origin, writeToken: "test-write", readToken: "test-read",
+    origin: serverOrigin, writeToken: "test-write", readToken: "test-read",
+    ...(onAuthDenied ? { onAuthDenied } : {}),
     coach: {
       submit: () => { writes++; return { code: "recorded" }; },
       act: () => { writes++; return { code: "recorded" }; },
@@ -51,6 +52,72 @@ test("credentials and same-origin session control who writes attempts", async (t
   assert.equal((await post({ origin, cookie: session })).statusCode, 200);
   assert.equal((await post({ authorization: "Bearer test-write" })).statusCode, 200);
   assert.equal(writes(), 2);
+});
+
+test("connecting two ports in one browser keeps each coach session usable", async (t) => {
+  const first = { ...setup(), origin };
+  const secondOrigin = "http://127.0.0.1:4311";
+  const second = { ...setup(secondOrigin), origin: secondOrigin };
+  t.after(async () => { await Promise.all([first.app.close(), second.app.close()]); });
+
+  // Both coaches set host-only cookies on the same host and API path.
+  // The browser replaces a cookie with the same name regardless of port.
+  const cookies = new Map<string, string>();
+  const headersFor = (server: typeof first) => ({ host: new URL(server.origin).host, origin: server.origin });
+  const connect = async (server: typeof first) => {
+    const response = await server.app.inject({
+      method: "POST", url: "/api/session", headers: { ...headersFor(server), authorization: "Bearer test-write" },
+    });
+    assert.equal(response.statusCode, 200);
+    const pair = String(response.headers["set-cookie"]).split(";")[0];
+    assert.ok(pair);
+    const separator = pair.indexOf("=");
+    assert.ok(separator > 0);
+    cookies.set(pair.slice(0, separator), pair);
+  };
+  const submit = (server: typeof first) => server.app.inject({
+    method: "POST", url: "/api/commands",
+    headers: { ...headersFor(server), cookie: [...cookies.values()].join("; ") },
+    payload: { commandId: "transfer-1", draftId: "test-draft", revision: 1, action: "transfer", answer: "after-approval" },
+  });
+
+  await connect(first);
+  assert.equal((await submit(first)).statusCode, 200, "the first coach accepts its initial session");
+  assert.equal((await submit(second)).statusCode, 403, "another port's session does not authorize writes");
+  await connect(second);
+  assert.equal((await submit(first)).statusCode, 200, "connecting the second coach keeps the first session usable");
+  assert.equal((await submit(second)).statusCode, 200);
+  assert.equal(first.writes(), 2);
+  assert.equal(second.writes(), 1);
+});
+
+test("authentication denials report fixed local reasons and retain the public response", async (t) => {
+  const reasons: string[] = [];
+  const { app, writes } = setup(origin, (reason) => reasons.push(reason));
+  t.after(() => app.close());
+  const opened = await app.inject({
+    method: "POST", url: "/api/session", headers: { ...host, origin, authorization: "Bearer test-write" },
+  });
+  assert.equal(opened.statusCode, 200);
+  const cookieName = String(opened.headers["set-cookie"]).split("=")[0];
+
+  const cases = [
+    { path: "/api/session", headers: { ...host, host: "invalid.example", origin }, reason: "host_mismatch" },
+    { path: "/api/session", headers: { ...host, origin: "https://invalid.example" }, reason: "origin_mismatch" },
+    { path: "/api/session", headers: { ...host, authorization: "Bearer test-write" }, reason: "origin_missing" },
+    { path: "/api/session", headers: { ...host, origin }, reason: "write_credentials_required" },
+    { path: "/api/session", headers: { ...host, origin, authorization: "Bearer test-read" }, reason: "write_credentials_required" },
+    { path: "/api/attempts", headers: { ...host, origin }, reason: "session_missing" },
+    { path: "/api/attempts", headers: { ...host, origin, cookie: `${cookieName}=expired` }, reason: "session_mismatch" },
+  ];
+  for (const { path, headers, reason } of cases) {
+    const response = await app.inject({ method: "POST", url: path, headers, payload: attempt });
+    assert.equal(response.statusCode, 403);
+    assert.deepEqual(response.json(), { code: "forbidden" });
+    assert.equal(reasons.at(-1), reason);
+  }
+  assert.equal(reasons.length, cases.length);
+  assert.equal(writes(), 0);
 });
 
 test("an unmarked read route requires a credential by default", async (t) => {

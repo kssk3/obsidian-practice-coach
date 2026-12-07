@@ -10,3 +10,4 @@
 | PRACTICE-QA | 2026-12-07 KST 통합 브라우저 QA와 변경 리뷰 | [전이 문제 QA와 리뷰 기록](raw/practice/qa-2026-12-07.md) |
 | PRACTICE-OPTIONS | 2026-12-07 KST 작업 트리 검증 | [전이 문제 선택지 변경 근거](raw/practice/transfer-options-2026-12-07.md) |
 | PRACTICE-EXCERPT | 2026-12-07 KST 작업 트리 검증 | [예측 제출 뒤 발췌 공개 근거](raw/practice/evidence-release-2026-12-07.md) |
+| PRACTICE-SESSION | 2026-12-07 KST 로컬 HTTP 및 회귀 검증 | [답안 제출 403 재현과 세션 검증](raw/practice/session-403-2026-12-07.md) |

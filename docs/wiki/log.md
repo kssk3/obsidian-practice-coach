@@ -106,3 +106,12 @@
 - After: 전이 문제의 기준 스펙과 QA 관찰은 `raw`에, 현재 규칙은 `knowledge`에 정리했습니다. 개선안은 근거가 확인될 때까지 결정 기록의 제안으로 남깁니다.
 - Evidence: [현재 학습 정책](knowledge/practice.md)과 [코드 기준 스펙](raw/practice/baseline-2026-12-07.md) (source LINE-WIKI).
 - Limit: 현재는 로컬 Markdown과 수동 검토를 사용합니다. 코드 PR의 변경 스펙 자동 반영, 내용의 최신성 자동 검사, HTML·검색 색인 빌드는 아직 구성하지 않았습니다.
+
+## INS-009 · 로컬 코치 브라우저 세션 유지
+
+- Work ID: COACH-SESSION
+- Status: verified
+- Before: 같은 호스트의 두 로컬 코치에 연결하면 두 번째 연결이 첫 번째의 쿠키를 덮어써 답안 제출이 403으로 돌아올 수 있었습니다.
+- After: 코치 포트별로 브라우저 세션을 유지하고, 요청이 거절되면 서버에서 이유를 확인할 수 있습니다.
+- Evidence: [두 포트 및 재시작 HTTP 검증](raw/practice/session-403-2026-12-07.md) (source PRACTICE-SESSION).
+- Limit: 과거에 한 차례 관찰된 403의 정확한 원인은 확인할 수 없습니다. 재시작 뒤 다시 연결하는 절차는 현재도 필요합니다.

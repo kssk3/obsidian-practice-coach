@@ -1,6 +1,6 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import Fastify from "fastify";
-import type { FastifyRequest } from "fastify";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { Attempt, Command, Evidence, Result } from "../../../packages/contracts/src/index.js";
 
@@ -13,9 +13,13 @@ interface CoachPort {
 
 type ExcerptResolver = (citation: Pick<Evidence, "citationId" | "revision">) => string | undefined;
 
+type AuthDenial = "host_mismatch" | "origin_mismatch" | "origin_missing" |
+  "write_credentials_required" | "session_missing" | "session_mismatch";
+
 interface HttpOptions {
   coach: CoachPort;
   resolveExcerpt?: ExcerptResolver;
+  onAuthDenied?: (reason: AuthDenial) => void;
   origin: string;
   writeToken: string;
   readToken: string;
@@ -36,7 +40,6 @@ const commandSchema = z.discriminatedUnion("action", [
 ]);
 const statusSchema = z.strictObject({ draftId: id.optional() });
 const retryExportSchema = z.strictObject({ draftId: id, revision: z.number().int().min(1) });
-const cookieName = "practice_coach_session";
 const publicAsset = { config: { publicAsset: true } };
 const csp = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; " +
   "base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
@@ -50,7 +53,13 @@ export function createHttpApp(options: HttpOptions) {
     throw new Error("Read and write credentials must be nonempty and distinct");
   }
 
-  const session = randomBytes(32).toString("hex");
+  // Browsers share cookies across ports on the same host.
+  const cookiePrefix = `practice_coach_session_${origin.port || "80"}=`;
+  const sessionCookie = `${cookiePrefix}${randomBytes(32).toString("hex")}`;
+  const deny = (reply: FastifyReply, reason: AuthDenial) => {
+    options.onAuthDenied?.(reason);
+    return reply.code(403).send({ code: "forbidden" });
+  };
   const app = Fastify({ logger: false, bodyLimit: 8192 });
   app.setErrorHandler((error, _request, reply) => {
     const code = error instanceof Error && "statusCode" in error ? error.statusCode : undefined;
@@ -62,27 +71,32 @@ export function createHttpApp(options: HttpOptions) {
       "cache-control": "no-store", "content-security-policy": csp, "x-content-type-options": "nosniff",
       "referrer-policy": "no-referrer",
     });
-    if (request.headers.host !== origin.host ||
-      (request.headers.origin !== undefined && request.headers.origin !== origin.origin)) {
-      return reply.code(403).send({ code: "forbidden" });
-    }
+    const requestOrigin = request.headers.origin;
+    if (request.headers.host !== origin.host) return deny(reply, "host_mismatch");
+    if (requestOrigin !== undefined && requestOrigin !== origin.origin) return deny(reply, "origin_mismatch");
 
+    const isRead = request.method === "GET";
     const routeConfig = request.routeOptions.config ?? {};
-    if (request.method === "GET" && "publicAsset" in routeConfig && routeConfig.publicAsset === true) return;
+    if (isRead && "publicAsset" in routeConfig && routeConfig.publicAsset === true) return;
     const bearer = request.headers.authorization;
     const writer = sameSecret(bearer, `Bearer ${options.writeToken}`);
     if (request.method === "POST" && request.routeOptions.url === "/api/session") {
-      if (!writer || request.headers.origin !== origin.origin) return reply.code(403).send({ code: "forbidden" });
+      if (requestOrigin === undefined) return deny(reply, "origin_missing");
+      if (!writer) return deny(reply, "write_credentials_required");
       return;
     }
 
-    const browserSession = request.headers.cookie?.split(";").some(
-      (cookie) => sameSecret(cookie.trim(), `${cookieName}=${session}`),
-    );
-    const canAccess = request.method === "GET"
-      ? writer || sameSecret(bearer, `Bearer ${options.readToken}`) || browserSession
-      : writer || (browserSession && request.headers.origin === origin.origin);
-    if (!canAccess) return reply.code(403).send({ code: "forbidden" });
+    const sessionCookies = request.headers.cookie?.split(";")
+      .map((cookie) => cookie.trim()).filter((cookie) => cookie.startsWith(cookiePrefix)) ?? [];
+    const browserSession = sessionCookies.some((cookie) => sameSecret(cookie, sessionCookie));
+    const canAccess = writer || (isRead
+      ? sameSecret(bearer, `Bearer ${options.readToken}`) || browserSession
+      : browserSession && requestOrigin === origin.origin);
+    if (!canAccess) {
+      if (browserSession) return deny(reply, "origin_missing");
+      if (!isRead && bearer !== undefined) return deny(reply, "write_credentials_required");
+      return deny(reply, sessionCookies.length ? "session_mismatch" : "session_missing");
+    }
     if (request.method === "POST" &&
       request.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
       return reply.code(415).send({ code: "invalid_request" });
@@ -91,7 +105,7 @@ export function createHttpApp(options: HttpOptions) {
 
   app.get("/", publicAsset, async (_request, reply) => reply.type("text/html; charset=utf-8").send(options.assets.html));
   app.post("/api/session", async (_request, reply) => reply
-    .header("set-cookie", `${cookieName}=${session}; Path=/api; HttpOnly; SameSite=Strict`)
+    .header("set-cookie", `${sessionCookie}; Path=/api; HttpOnly; SameSite=Strict`)
     .send({ code: "SESSION_OPENED" }));
   app.get("/coach.js", publicAsset, async (_request, reply) => reply.type("text/javascript; charset=utf-8").send(options.assets.script));
   app.get("/coach.css", publicAsset, async (_request, reply) => reply.type("text/css; charset=utf-8").send(options.assets.stylesheet));

@@ -28,6 +28,7 @@ async function main() {
     const coach = createCoach({ store: database.store, draft: draftFromSamples, exportCard: createExporter(output) });
     const app = createHttpApp({
       origin: `http://127.0.0.1:${port}`, writeToken, readToken, coach, resolveExcerpt: resolveSampleExcerpt, assets: { html, stylesheet, script },
+      onAuthDenied: (reason) => process.stderr.write(`Practice Coach authentication denied: ${reason}\n`),
     });
     app.addHook("onClose", async () => database.close());
     await app.listen({ host: "127.0.0.1", port });
