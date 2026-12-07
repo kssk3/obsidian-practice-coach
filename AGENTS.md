@@ -1,5 +1,7 @@
-# Obsidian Practice Coach
+# Obsidian Practice Coach 작업 지침
 
-[Project workflow](docs/project/WORKFLOW.md) owns local admission, validation and handoff. [Implementation plan](BACKEND-IMPLEMENTATION-PLAN.md) records the design and earlier probes. Keep product code and build outputs in this dedicated project root. Never use personal vault data or real model credentials in automated tests.
+[프로젝트 작업 절차](docs/project/WORKFLOW.md)는 로컬 작업 범위, 검증, 인계 기준을 정합니다. [백엔드 구현 계획](BACKEND-IMPLEMENTATION-PLAN.md)에서 착수 당시 설계와 실험을 확인할 수 있습니다. 제품 코드와 빌드 결과는 이 프로젝트 폴더 안에서 관리합니다. 자동 테스트에는 개인 볼트 자료나 실제 모델 자격 증명을 사용하지 않습니다.
 
-Before any change under `apps/web`, read [Web UI rules](docs/project/UI-RULES.md), pick the rows that apply in the plan, and report the measured result. A filled yes next to a weaker no on a learner's decision, colour-only state, and options hidden in a dropdown are defects.
+사람이 읽고 판단하는 설명, 계획, 검토 기록은 한국어로 작성합니다. 명령어, 코드 식별자, API 필드, 상태값처럼 프로그램이 읽는 항목은 원래 표기를 유지합니다. 자동 처리를 위해 영문 원문을 유지해야 할 때는 사람이 읽을 한국어 설명을 곁에 둡니다.
+
+`apps/web`을 변경하기 전에 [웹 화면 규칙](docs/project/UI-RULES.md)을 읽고 적용할 항목을 계획에 적은 뒤 실제 측정값을 보고합니다. 학습자의 선택을 한쪽으로 유도하는 버튼 강조, 색으로만 표시하는 상태, 드롭다운에 숨긴 답안 선택지는 결함으로 봅니다.

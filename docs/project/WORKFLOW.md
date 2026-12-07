@@ -1,5 +1,7 @@
-# Project workflow
+# 프로젝트 작업 절차
 
-Work in one runnable slice under a written contract. Establish expected outcomes, one intended RED check per behavior group, minimal GREEN and cleanup. Keep failing behavior evidence outside deployable artifacts. Run the applicable clean install, type check, lint, dependency boundaries, full tests, build, wiki lint and a redacted Gitleaks scan against the same candidate. Only report a hosted check if it ran for that candidate. Local artifacts and workspace hashes are acceptable identity until a Git base exists. Use the independent review gate for non-trivial changes and record review and disposition before delivery. A redacted source-tree scan is distinct from a commit-history scan. Publish only the requested artifacts or the user-authorized Git revision.
+작업 하나는 승인된 계약에 따라 실행 가능한 단위로 진행합니다. 먼저 기대 결과를 정하고, 동작 묶음마다 실패를 재현하는 테스트를 작성합니다(RED). 최소 구현으로 통과시킨 뒤(GREEN) 중복과 불필요한 코드를 정리합니다. 실패 근거는 배포물 밖에 보관합니다.
 
-Product decisions and provisional choices are summarized in the current work unit. Follow the [wiki change review](../wiki/SCHEMA.md#review-a-change) to record source versions, check affected knowledge pages, and promote verified behavior. Use local authored samples, a disposable vault and mocked provider interfaces for deterministic checks.
+같은 후보에서 적용 가능한 의존성 초기 설치, 타입 검사, 린트, 모듈 경계 검사, 전체 테스트, 빌드, 위키 검사와 Gitleaks 비밀값 검사를 실행합니다. Gitleaks 출력에서는 탐지값을 가립니다. 호스팅 CI 결과는 해당 후보에서 실제로 실행했을 때만 보고합니다. Git 기준이 없는 작업에는 로컬 결과물과 파일 해시로 후보를 식별할 수 있습니다. 동작에 영향을 주는 주요 변경은 독립 리뷰를 거쳐, 판정과 지적 처리 결과를 남긴 뒤 전달합니다. 파일 스캔과 커밋 이력 스캔은 검사 범위를 각각 기록합니다. 사용자가 요청한 결과물이나 승인한 Git 리비전만 게시합니다.
+
+제품 결정과 잠정 선택은 해당 작업 문서에 정리합니다. [위키 변경 검토 절차](../wiki/SCHEMA.md#review-a-change)를 따라 소스 리비전을 기록하고, 영향을 받는 정책 문서를 확인한 뒤 검증된 동작을 반영합니다. 재현 가능한 검사에는 프로젝트에서 작성한 합성 예제, 폐기용 볼트, 모델 대신 고정 응답을 주는 인터페이스를 사용합니다.

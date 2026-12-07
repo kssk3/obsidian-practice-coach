@@ -1,56 +1,58 @@
-# Web UI rules
+# 웹 화면 규칙
 
-Read this before any change under `apps/web`. Pick the rows that apply in the plan, then measure after the change. Sources: [NN/g proximity](https://www.nngroup.com/articles/gestalt-proximity/), [NN/g common region](https://www.nngroup.com/articles/common-region/), [WCAG 2.2](https://www.w3.org/TR/WCAG22/) 1.4.1 and 1.4.3, and the FTC report on dark patterns (2022) for false hierarchy.
+`apps/web`을 변경하기 전에 이 문서를 읽습니다. 계획에 적용 항목을 적고, 변경 뒤 실제로 측정합니다. 참고 자료는 NN/g의 [근접성](https://www.nngroup.com/articles/gestalt-proximity/)과 [공통 영역](https://www.nngroup.com/articles/common-region/), [WCAG 2.2](https://www.w3.org/TR/WCAG22/)의 1.4.1과 1.4.3, 거짓 위계를 다룬 FTC의 2022년 보고서입니다.
 
-| Principle | Rule for this app | How to measure |
+| 원칙 | 이 앱에서 적용할 규칙 | 측정 |
 | --- | --- | --- |
-| Purpose | One task and one primary action per state. The primary action is visible in the first screen (1280×900 desktop, 390×844 mobile). | Bottom of the primary action ≤ viewport height |
-| Similarity | At most one filled button at a time. | Count of filled buttons per state ≤ 1 |
-| No false hierarchy | A decision the learner owns (save the card or not) uses an equal-weight pair, each with its consequence in text. Never a filled "yes" next to a weaker "no". | Same fill, area ratio within 0.9–1.1 |
-| Proximity | 8px inside a group (label, field, its choices), 24px between groups. The question labels its own answer box. | Question → answer box ≤ 48px |
-| Common region | Question, answer, action and the status message share one box. Status sits right under the action that caused it. | Status inside `.lesson`, ≤ 16px under the action group |
-| Continuity | Numbered steps 1–5 (문항 풀기, 예측, 전이 문제, 저장 결정, 완료) with `aria-current="step"`. The connect screen comes before step 1 and shows no steps. | Step list and current step present |
-| Figure and ground | One question is the figure. Earlier questions, explanations and traces sit in the quiet `.recap` box below it. | One `.question` per state |
-| Visible choices | Answer options a learner compares are radio choices, not a `<select>`. | Options hidden in selects = 0 |
-| Accessibility | Text contrast 4.5:1 (3:1 for large text), targets ≥ 44px, a visible focus outline, state in text or symbol as well as colour (✓/✗, "오류:"). | Contrast, height and Tab-order checks |
+| 목적 | 화면 상태마다 과업 하나와 주 행동 하나를 둡니다. 데스크톱 1280×900, 모바일 390×844의 첫 화면 안에서 주 행동이 보이게 합니다. | 주 행동의 아래쪽 좌표가 뷰포트 높이 이하인지 확인 |
+| 유사성 | 색을 채운 버튼은 동시에 하나 이내로 둡니다. | 화면별 채운 버튼 개수 ≤ 1 |
+| 거짓 위계 방지 | 저장 여부처럼 학습자가 정하는 선택지는 같은 시각적 비중으로 놓고, 각각의 결과를 글로 설명합니다. | 버튼의 채움 스타일이 같고 면적비가 0.9~1.1인지 확인 |
+| 근접성 | 라벨, 입력칸, 선택지는 그룹 안에서 8px, 그룹 사이는 24px 간격을 기준으로 배치합니다. 질문으로 해당 답안 영역의 이름을 지정합니다. | 질문에서 답안 영역까지 ≤ 48px |
+| 공통 영역 | 질문, 답안, 제출 동작, 상태 문구를 한 영역에 둡니다. 상태는 해당 동작 바로 아래에 표시합니다. | 상태가 `.lesson` 안에 있고 버튼 묶음 아래 16px 이내인지 확인 |
+| 연속성 | 문항 풀기 → 예측 → 전이 문제 → 저장 결정 → 완료를 1~5단계로 표시하고 현재 단계에 `aria-current="step"`을 둡니다. 연결 화면은 1단계 전이므로 단계 표시를 숨깁니다. | 전체 단계 표시와 현재 단계 표식 확인 |
+| 전경과 배경 | 화면의 중심 질문은 하나로 둡니다. 앞선 질문, 해설, 실행 기록은 아래 `.recap` 영역에 놓습니다. | 화면 상태마다 `.question` 하나 |
+| 선택지 노출 | 서로 비교해야 하는 선택지는 라디오 버튼으로 펼쳐 보여 줍니다. | `<select>`에 숨긴 비교용 선택지 0개 |
+| 접근성 | 글자 대비 4.5:1(큰 글씨 3:1), 누름 영역 44px 이상, 보이는 포커스 테두리를 적용합니다. 상태는 ✓/✗ 또는 「오류:」처럼 색 외의 방법으로도 전달합니다. | 대비·높이 측정과 Tab 이동 확인 |
 
-## Visual direction
+## 시각 디자인 방향
 
-The rules above fix structure, not look. The look follows Korean product UI such as Toss (grey page, one white sheet, large question type, rounded grey choice rows, one full-width filled button) and one-question-per-screen learning flows.
+토스처럼 연한 회색 배경에 흰 영역 하나를 두고, 큰 질문·둥근 선택지·너비가 넓은 주 버튼으로 읽는 순서를 만듭니다. 한 화면에는 질문 하나를 중심에 둡니다.
 
-- One accent: Obsidian violet `#5b45d9` for the current step, the chosen answer and the single primary button.
-- Type: the question is the largest text on the screen (about 1.6rem, bold). The step label above it is small violet text. `word-break: keep-all` keeps Korean words whole.
-- Signature: the execution order is drawn as a node track. Pause, resume and re-run nodes carry ⏸ ▶ ↻ as well as a tint, because re-execution after resume is what every exercise teaches.
-- The save decision uses two identical outlined buttons, never the accent fill.
+- Obsidian 보라색 `#5b45d9`를 현재 단계, 선택한 답안, 주 버튼에 사용합니다.
+- 질문은 화면에서 가장 크게(약 1.6rem, 굵게) 두고, 단계 이름은 그 위에 작은 보라색 글씨로 표시합니다. `word-break: keep-all`로 한글 단어 중간의 줄바꿈을 줄입니다.
+- 실행 순서는 노드를 이은 선으로 그리고, 일시 중단·재개·재실행은 색과 ⏸·▶·↻ 기호로 함께 구분합니다. 재개 시 같은 노드가 처음부터 다시 실행된다는 사실을 읽을 수 있게 합니다.
+- 저장 여부를 고르는 두 버튼은 같은 외곽선 스타일을 씁니다.
 
-## Waiting, failure and retry
+## 대기·실패·재시도
 
-References: Refero (the Slack search screen keeps the current channel visible while you search) and Uiverse loading patterns (skeleton for a first load whose layout is known, a spinner and a named action for one action of unknown length).
+Refero에 수록된 Slack 검색 화면은 검색 중에도 현재 채널의 맥락을 보여 줍니다. Uiverse에서는 첫 로딩에 화면 뼈대를, 완료 시간이 정해지지 않은 개별 작업에는 회전 표시와 동작 이름을 쓰는 사례를 참고했습니다.
 
-| State | Rule | Check (mocked API) |
+| 상태 | 규칙 | 모의 API에서 확인할 내용 |
 | --- | --- | --- |
-| First load | Skeleton shaped like the lesson sheet, `aria-busy="true"`, no step bar and no connect form until the first answer arrives | Skeleton shown, connect form absent |
-| Evidence | Evidence notes open in place (`details`). The question, the step and the typed answer stay | Answer unchanged after opening |
-| Sending | Only the clicked button shows a spinner and what it does (「예측을 보내는 중…」, 「카드 저장 중…」). The status line repeats it for screen readers | Spinner and text on that button only |
-| Failure | The typed answer and the quiz picks stay. The same button reads 「다시 시도 · …」 and the status says the input is kept | Answer kept, retry label on the failed button only |
-| Retry | The same request content reuses the same `attemptId` or `commandId` until it succeeds, so the server replays it instead of writing twice | Same id on the first try and the retry |
+| 첫 로딩 | 수업 화면 모양의 뼈대를 표시하고 `aria-busy="true"`를 사용합니다. 첫 응답 전에는 단계 표시와 연결 양식을 숨깁니다. | 화면 뼈대가 보이고 연결 양식이 없는지 확인 |
+| 근거 확인 | 현재 화면의 `details`에서 노트를 펼칩니다. 문항, 단계, 입력한 답안은 유지합니다. | 펼쳐도 입력한 답안이 그대로인지 확인 |
+| 전송 중 | 누른 버튼에만 회전 표시와 동작 이름을 표시합니다. 「예측을 보내는 중…」과 「카드 저장 중…」 같은 문구를 상태 영역에도 제공해 화면 낭독기가 읽을 수 있도록 합니다. | 회전 표시와 작업 문구가 해당 버튼에만 있는지 확인 |
+| 실패 | 입력한 답안과 고른 선택지를 유지합니다. 해당 버튼을 「다시 시도 · …」로 바꾸고 상태에 입력이 유지됐다고 적습니다. | 입력 유지 및 실패한 버튼의 문구 확인 |
+| 재시도 | 같은 내용을 다시 보낼 때 성공할 때까지 같은 `attemptId` 또는 `commandId`를 사용합니다. 서버가 이전 결과를 재사용해 중복 기록을 막습니다. | 첫 요청과 재시도의 ID가 같은지 확인 |
 
-## Measured result
+## 모의 API 측정 결과
 
-The check ran on 2026-12-07 with a mocked API (no backend and no model), 7 scenes: quiz, prediction, transfer, approval, exported, connect, and mobile quiz.
+2026-12-07에 실제 백엔드와 모델 없이 퀴즈, 예측, 전이 문제, 저장 결정, 저장 완료, 연결, 모바일 퀴즈의 7개 화면을 측정했습니다.
 
-| Rule | Before | After |
+| 규칙 | 변경 전 | 변경 후 |
 | --- | --- | --- |
-| Equal-weight save decision | Filled 「카드 저장 승인」 next to outlined 「저장 거절」, 1.34× area | Same outline, area ratio 1.00, consequence under each |
-| Status in the task box | Outside the card in all 7 scenes, 43px from the button | Inside, 12px under the action group |
-| Numbered steps | None | 5 steps with the current one marked |
-| Choices hidden in dropdowns | 7 options in 3 selects | 0 (7 radio choices) |
-| Question → answer box | 125px (prediction), 250px with two questions on screen (transfer) | 8px, one question per state |
-| Contrast failures, targets under 44px, filled buttons over 1 | 0, 0, 0 | 0, 0, 0 |
-| Failing rule × scene | 19 | 0 |
+| 저장 선택지의 동등한 위계 | 채운 「카드 저장 승인」과 외곽선 「저장 거절」, 면적비 1.34 | 외곽선 동일, 면적비 1.00, 두 버튼 아래에 각각의 결과 표시 |
+| 과업 영역 안의 상태 | 7개 화면에서 카드 밖, 버튼과 43px | 카드 안, 버튼 묶음 아래 12px |
+| 단계 표시 | 없음 | 5단계와 현재 단계 표시 |
+| 드롭다운에 숨긴 선택지 | 드롭다운 3개에 7개 | 0개(라디오 선택지 7개) |
+| 질문에서 답안 영역까지 | 예측 125px, 전이 250px(질문 2개) | 8px, 상태별 질문 1개 |
+| 대비 미달 / 44px 미만 / 채운 버튼 2개 이상 | 0 / 0 / 0 | 0 / 0 / 0 |
+| 화면별 규칙 위반 합계 | 19 | 0 |
 
-The waiting, failure and retry checks passed 8 of 8 on 2026-12-07 with the same mocked API. The measuring scripts are not part of CI yet because it needs `playwright-core` and a local Chrome. Learner outcomes (time, error rate) are not measured.
+동일한 모의 API로 대기·실패·재시도 검사 8개도 통과했습니다. 측정 스크립트는 `playwright-core`와 로컬 Chrome을 사용하며, CI에는 아직 연결돼 있지 않습니다. 실제 학습자의 풀이 시간과 오답률, 화면 낭독기의 안내는 이 검사에서 측정하지 않았습니다.
 
-## Real backend run
+## 로컬 백엔드 연결 결과
 
-On 2026-12-07 the built web UI ran against the local backend (temporary data folder, synthetic fixtures, no model): connect with the write key, two different exercises answered with the same misconception, prediction, transfer, save. One Markdown card was written and the save and skip buttons had the same look. Findings from real data: the trace has no pause or resume words, so a step that runs again is now marked ↻ as a re-run; the fixture text is English inside a Korean UI; the transfer question expects the exact words `before-interrupt` or `after-approval` in a free-text box, so a correct explanation in Korean is graded wrong. The last two are content and contract issues, not styling.
+2026-12-07 빌드를 실제 로컬 백엔드에 연결했습니다. 쓰기 키 연결, 서로 다른 문항에서 같은 오개념 제출, 예측, 전이 문제, 저장을 순서대로 수행해 Markdown 카드 한 개가 생성됐습니다. 저장과 건너뛰기 버튼의 모양도 일치했습니다. 검증에는 임시 데이터 폴더와 합성 예제를 사용했습니다.
+
+실행 기록에는 일시 중단이나 재개 문구가 없어, 반복 실행된 단계에 ↻를 표시하도록 수정했습니다. 한국어 화면에 합성 문제의 영문 문장이 섞여 있고, 전이 문제는 자유 입력을 받으면서 `before-interrupt` 또는 `after-approval` 토큰을 요구합니다. 정답과 같은 뜻의 한국어를 오답으로 판정하는 문제와 근거 공개 개선안은 [결정 기록의 INS-007](../wiki/log.md#ins-007--align-transfer-input-and-publish-inspectable-evidence)에서 확인할 수 있습니다.

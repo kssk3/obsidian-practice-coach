@@ -1,32 +1,45 @@
-# AFTER-1477 verification
+# 로컬 실행 및 검증 기록
 
-The local candidate was checked on 2026-12-07 KST with Node 24.21.0. Source and configuration live in the dedicated project folder. This record is for local execution.
+검증 단계별 결과를 기록합니다. 테스트 개수와 브라우저 측정값은 해당 시점의 후보에 적용됩니다.
 
-## Executed checks
+## AFTER-1477 · 최초 로컬 후보
 
-- `npm ci --ignore-scripts --no-audit --no-fund` installed from the lockfile.
-- `npm run ci:local` passed type checking, ESLint, the import rule, tests, TypeScript build, wiki check and a redacted Gitleaks tree scan. The test runner reported 20 passed, 0 failed, 0 skipped. Gitleaks reported no findings in its configured source scope.
-- The unpublished authored LangGraph fixture was executed by the worker suite. The approved trace was `setup → before → before → after → export`. The rejected trace ended at `after`.
-- A browser smoke run used a loopback instance with a disposable SQLite database and export directory. Two distinct wrong answers reached prediction, the trace stayed hidden until prediction, the transfer answer was marked correct, and approval displayed a saved card. With a 967 px viewport, the primary actions in quiz and prediction ended at 657 px and 573 px. Both views showed one primary action, a 44 px hit area, an 8 px label/input gap and a common region for action and input. The measured contrast was 16.24:1 for text on the lesson panel and 11.79:1 for the primary button. Tab focus produced a visible 3 px outline on the first select. Quiz and prediction measurements were taken before the access-boundary repair. The repaired build was checked in a fresh browser with a pending export.
-- The domain suite fault-injected a post-write acknowledgement failure and checked recovery after reopening SQLite. The same approval left exactly one artifact. Other tests cover a correct answer racing a pending draft, two SQLite connections handling the same episode, and rejected writes.
-- Repair checks confirmed that a public GET and a local read-only credential cannot obtain a write session. An authorized browser with a new tab recovered an already-approved export after the server stopped and started again. The original tab and its command ID were unavailable. The temporary export directory had exactly one artifact.
+2026-12-07 KST, Node.js 24.21.0 환경에서 검증했습니다.
 
-## Five local execution outcomes
+- `npm ci --ignore-scripts --no-audit --no-fund`로 잠금 파일에 따라 의존성을 설치했습니다.
+- `npm run ci:local`에서 타입 검사, ESLint, 모듈 경계, 테스트, TypeScript 빌드, 위키 검사와 탐지값을 가린 Gitleaks 소스 스캔을 통과했습니다. 테스트는 20개 통과, 실패와 건너뛴 항목은 0개였습니다. Gitleaks가 설정된 범위에서 비밀값을 검출하지 않았습니다.
+- Worker 테스트에서 별도의 LangGraph 학습 예제를 실행했습니다. 승인 시 `setup → before → before → after → export`였고, 거절 시 `after`까지 실행됐습니다.
+- 루프백 서버, 폐기용 SQLite, 임시 내보내기 폴더로 브라우저 흐름을 확인했습니다. 서로 다른 문항 두 개의 오답으로 예측이 열렸고, 실행 기록은 예측 제출 뒤에 공개됐습니다. 문항이 요구하는 정답 토큰을 제출하면 정답으로 표시됐고, 승인 후 카드가 저장됐습니다.
+- 높이 967px 뷰포트에서 퀴즈와 예측의 주 버튼은 각각 657px와 573px에서 끝났습니다. 두 화면 모두 주 버튼 1개, 누름 영역 44px, 라벨과 입력칸 간격 8px, 질문과 제출 동작의 공통 영역을 확인했습니다. 대비는 수업 본문 16.24:1, 주 버튼 11.79:1이었고, 첫 선택 상자의 키보드 포커스 윤곽선은 3px였습니다. 이 수치는 권한 경계 수정 전 후보에서 측정했습니다. 수정본에서는 대기 중인 내보내기를 새 브라우저에서 확인했습니다.
+- 파일 쓰기 직후 완료 기록에 실패하는 상황을 테스트에서 만들고 SQLite를 다시 열어 복구했습니다. 같은 승인으로 파일이 하나만 남았습니다. 초안 대기 중 정답 도착, SQLite 연결 두 개의 동시 처리, 저장 거절도 테스트했습니다.
+- 권한 수정 뒤 공개 GET과 로컬 읽기 전용 자격 증명으로 쓰기 세션을 열 수 없음을 확인했습니다. 서버를 재시작하고 인증된 새 탭에서 승인된 내보내기를 재개했습니다. 원래 탭과 명령 ID 없이도 임시 폴더에 파일이 하나만 남았습니다.
 
-| Scenario | Observed result |
+### 다섯 가지 로컬 실행 결과
+
+| 상황 | 관찰 결과 |
 | --- | --- |
-| First mistake and exact duplicate | The same `ATTEMPT_RECORDED` result, with no card. |
-| Second distinct exercise | One `COACHING_READY` card with the bundled source and revision. |
-| Read-only MCP | The official stdio client saw one status tool and the same public prediction payload as CLI. |
-| Prediction and transfer | No trace in the initial payload. The submitted prediction exposed the authored trace. The transfer result was recorded. |
-| Restart and rejection | The same approval after restarting reused one Markdown file. An action-style rehearsal reached rejection and wrote no additional card. |
+| 첫 오답과 같은 요청의 재전송 | 카드 없이 동일한 `ATTEMPT_RECORDED`를 반환했습니다. |
+| 서로 다른 두 번째 문항 | 번들에 포함된 출처와 리비전을 담은 `COACHING_READY` 카드 한 건이 생성됐습니다. |
+| 읽기 전용 MCP | 공식 `stdio` 클라이언트에 상태 조회 도구 한 개가 나타났고 예측 단계의 공개 응답이 CLI와 일치했습니다. |
+| 예측과 전이 문제 | 초기 응답에는 실행 기록이 없었고, 예측 제출 후 예제의 실행 기록이 공개됐습니다. 전이 문제의 채점 결과가 기록됐습니다. |
+| 재시작과 거절 | 재시작 후 같은 승인으로 Markdown 파일 하나를 재사용했습니다. 동작 중심 설명 예제에서 저장을 거절하자 추가 카드가 생성되지 않았습니다. |
 
-## Evidence boundaries
+### 당시 검증 범위
 
-Draft generation is deterministic and uses bundled synthetic content. The executable LangGraph fixture is a separate learning sample. The application stores its own session state in SQLite. A process stopped after reserving draft work can leave `COACHING_PENDING`; automated redelivery of uncertain draft work is outside the tested path. Deep Agents provider integration, external embeddings, hosted CI, live personal vaults and submission are unverified. The GitHub Actions template specifies history scanning for a future repository. The local checkout had no Git history or remote for that job.
+앱은 합성 자료로 정해진 초안을 만들고, 자체 세션 상태를 SQLite에 저장합니다. 실행 가능한 LangGraph 파일은 별도의 학습 예제입니다. 초안 생성을 예약한 뒤 프로세스가 중단되면 `COACHING_PENDING`이 남을 수 있으며, 처리 여부를 알 수 없는 작업의 자동 재전송은 검증하지 않았습니다. Deep Agents 제공자 연동, 외부 임베딩, 실제 개인 볼트, 대회 제출도 검증하지 않았습니다. 당시에는 Git 저장소와 원격이 없어 호스팅 CI와 Git 이력 검사를 실행할 수 없었습니다.
 
-## COACH-GATE-1542 · Protected reads and the current web client
+## COACH-GATE-1542 · 조회 권한 수정 후 통합 검증
 
-- The project’s HTTP suite covered ordinary public assets, default authentication for new routes, denied anonymous practice status and preserved authorized projections. The added default-authentication test failed before the patch and passed after it.
-- Integrated local CI passed type checking, ESLint, module boundaries, 21 tests with zero skips, TypeScript build, wiki validation and a redacted Gitleaks scan without findings. Compiled CLI and official stdio MCP smoke checks also passed.
-- Local Chrome with the compiled candidate and a real loopback backend, disposable SQLite and a disposable export directory. The app viewport measured 390 × 844 CSS px. Step indicators were hidden before connecting. The quiz displayed seven radio choices, steps 1–5 and one primary button. The button ended at 834 px, had a 56 px target and a 6.37:1 contrast ratio. Keyboard focus showed a 3 px outline. The prediction had one question, an 8 px field gap and a primary button ending at 527 px. Opening and closing the evidence disclosure preserved the typed prediction. Prediction details were withheld until submission. Save and reject had the same fill and an area ratio of 1.00. Feedback was inside the lesson region. The correct transfer answer and approval produced one Markdown file. In a separate restart rehearsal a fresh browser rejected the read-only key for login and an authorized session recovered an existing approval. SQLite showed the exported phase and the temporary directory contained one Markdown file. Both browser tabs were closed and temporary servers and directories stopped or removed.
+- 공개 정적 리소스, 새 조회 경로의 기본 인증, 익명 학습 상태 조회 거절, 인증된 조회 응답을 HTTP 테스트에서 확인했습니다. 새 조회 경로 인증 테스트는 수정 전에 실패했고 수정 후 통과했습니다.
+- 통합 로컬 검증에서 타입 검사, ESLint, 모듈 경계, 테스트 21개(건너뜀 0개), TypeScript 빌드, 위키 검사와 Gitleaks 소스 스캔을 통과했습니다. 빌드된 CLI와 공식 `stdio` MCP 클라이언트의 기본 동작도 확인했습니다.
+- 로컬 Chrome과 실제 루프백 백엔드, 폐기용 SQLite와 내보내기 폴더를 사용했습니다. 390×844 CSS px에서 연결 전에는 단계 표시가 숨겨졌고, 퀴즈에는 라디오 선택지 7개와 단계 1~5, 주 버튼 하나가 보였습니다. 주 버튼은 834px에서 끝났고 누름 영역 56px, 대비 6.37:1, 키보드 포커스 테두리 3px를 확인했습니다. 예측에서는 질문 하나, 입력칸 간격 8px, 주 버튼 아래쪽 527px를 확인했습니다.
+- 근거를 펼치고 접어도 예측 입력이 유지됐고, 예측 제출 전에는 상세 해설이 보이지 않았습니다. 저장·거절 버튼의 채움은 같고 면적비는 1.00이었습니다. 피드백이 수업 영역 안에 표시됐습니다. 정답 토큰으로 전이 문제를 제출하고 승인했을 때 Markdown 파일 하나가 생성됐습니다.
+- 별도 재시작 실험에서 새 브라우저는 읽기 전용 키로 쓰기 세션을 열지 못했습니다. 인증된 세션은 기존 승인을 복구했습니다. SQLite에 내보내기 완료 단계가 남고 임시 폴더에는 Markdown 파일 하나만 있었습니다. 테스트 탭, 임시 서버와 폴더는 정리했습니다.
+
+### 아직 열려 있는 브라우저 QA 항목
+
+정답 토큰의 채점 통과와 별개로, 올바른 한국어 자유 서술은 오답으로 처리됐습니다. 근거 영역의 학습자 공개 정보도 제목과 리비전에 한정됩니다. [통합 QA 및 리뷰 관찰 기록](../wiki/raw/practice/qa-2026-12-07.md) · [개선안 INS-007](../wiki/log.md#ins-007--align-transfer-input-and-publish-inspectable-evidence)
+
+## GitHub 초기 기준 커밋 검증
+
+이후 첫 커밋 `993dfed`를 GitHub `main`에 올렸습니다. 해당 커밋의 GitHub Actions에서 잠금 파일 설치, Git 이력 스캔, 전체 로컬 검증 명령을 통과했습니다. 브라우저 QA의 미해결 항목은 위의 관찰 기록에 남아 있습니다. [GitHub Actions 실행 기록](https://github.com/kssk3/obsidian-practice-coach/actions/runs/47759025624)

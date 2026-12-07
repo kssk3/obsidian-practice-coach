@@ -1,131 +1,137 @@
-# Obsidian Practice Coach — architecture and verification plan
+# Obsidian Practice Coach 아키텍처·검증 계획
 
-**Status** — Planning draft, 2026-12-07 KST. Review scope: `pasted-text.txt`, the new project root, relevant local learning material, and official documentation. The first work unit is a versioned quiz and exercise fixture with executable acceptance cases. Product owner confirms the first quiz, transfer question, and shareable sample corpus before those items become implementation contracts.
+**상태** — 2026-12-07 KST 착수 전 초안입니다. `pasted-text.txt`, 당시 프로젝트 위치, 로컬 학습 자료, 공식 문서를 검토했습니다. 첫 작업은 버전이 지정된 퀴즈와 실행 가능한 합격 사례를 만드는 것입니다. 첫 퀴즈, 전이 문제, 공유 가능한 합성 자료는 제품 책임자가 먼저 확정합니다. 실제 구현에서 달라진 경로와 검증 결과는 [프로젝트 위키](../../wiki/index.md)에서 확인합니다.
 
-## 1. Goal and scope
+## 1. 목표와 범위
 
-kssk3 is learning what happens when a LangGraph node resumes after a dynamic `interrupt()`. When answers to two different exercises expose the same misconception, the coach uses study-note evidence to prepare one prediction exercise. The learner records a prediction, sees an explanation and an authored TypeScript example, then attempts a new transfer question. With explicit approval, the coach saves one Markdown card to a configured Obsidian folder.
+학습자는 LangGraph에서 동적 `interrupt()`로 중단된 노드가 어떻게 재개되는지 익힙니다. 서로 다른 두 문항에서 같은 오개념이 나오면 코치가 학습 노트의 근거로 예측 문제를 하나 준비합니다. 학습자는 예측을 기록하고 해설과 준비된 TypeScript 예제를 본 뒤, 새 상황에 적용하는 전이 문제를 풉니다. 명시적으로 승인하면 설정한 Obsidian 폴더에 Markdown 카드 한 건을 저장합니다.
 
-The first end-to-end path is CLI replay against a bundled sample vault. A small browser UI and a local read-only MCP server follow the same backend API after that path passes. The design uses one learner, one misconception, one sample vault, one local store, and one backend process. Scheduled ingestion, plugins, remote MCP hosting, multi-user auth, and a distributed queue are outside this plan.
+첫 전체 흐름은 번들에 포함된 예제 볼트를 대상으로 CLI로 재생합니다. 이 검증을 마치면 동일한 백엔드 API에 웹과 로컬 읽기 전용 MCP를 연결합니다. 학습자, 오개념, 예제 볼트, 로컬 저장소, 백엔드 프로세스는 각각 하나로 시작합니다. 예약 수집, 플러그인, 원격 MCP, 다중 사용자 인증, 분산 큐는 이 초안의 범위 밖입니다.
 
-### What was verified for this plan
+### 작성 당시 확인한 근거
 
-- The requested root had no project files or Git metadata. Active shell Node was v22.22.3. The installed Node v24.21.0 binary ran directly. Gitleaks v8.30.1 reported support for `git`, `dir`, `--log-opts`, and `--redact`. These are environment checks. Dependency installation and application compatibility still need a clean run.
-- The two cited local LangGraph notes exist. The email note distinguishes the course's static breakpoint from dynamic resume. The official TypeScript guide establishes that the interrupted node restarts from its beginning on resume. It also documents using the same persistent `thread_id`. The existing voice-mail code shows a real integration pattern for `Command({ resume: ... })`. The new example and restart tests remain proposed. [LangGraph interrupts](https://docs.langchain.com/oss/javascript/langgraph/interrupts) · [SQLite checkpointer](https://reference.langchain.com/javascript/langchain-langgraph-checkpoint-sqlite/SqliteSaver)
-- The event accepts local replay and requires Deep Agents to perform core work with a read tool, a usable result, appropriate silence, approval for external effects, and traceability. Submission evidence includes a fixed commit or ZIP, README, sample data, run instructions, at least five execution records, a 10-page explanation, and a video of at most three minutes. Published deadline: December 21 at 20:00 KST. [Competition rules](https://aifactory.space/ko/competitions/9326)
+- 당시 요청 경로에는 프로젝트 파일과 Git 메타데이터가 없었습니다. 셸의 Node.js는 v22.22.3이었고, 설치된 v24.21.0 바이너리는 직접 실행됐습니다. Gitleaks v8.30.1에서 `git`, `dir`, `--log-opts`, `--redact`를 확인했습니다. 의존성 설치와 앱 호환성은 이 단계의 환경 점검에 포함되지 않았습니다.
+- 인용한 로컬 LangGraph 노트 두 건을 확인했습니다. 음성 메일 노트는 강의의 정적 중단점과 동적 재개를 구분합니다. 공식 TypeScript 문서는 중단된 노드가 처음부터 다시 실행되고 같은 영속 `thread_id`가 필요하다고 설명합니다. 음성 메일 소스에는 `Command({ resume: ... })`의 적용 예가 있습니다. 새 학습 예제와 재시작 테스트는 당시 제안 단계였습니다. [LangGraph 중단과 재개](https://docs.langchain.com/oss/javascript/langgraph/interrupts) · [SQLite 체크포인터](https://reference.langchain.com/javascript/langchain-langgraph-checkpoint-sqlite/SqliteSaver)
+- 검토 당시 대회 규칙은 로컬 재생을 허용했습니다. 핵심 작업에 Deep Agents와 읽기 도구를 쓰고, 사용 가능한 결과, 개입하지 않는 이유, 외부 효과에 대한 승인, 추적 가능성을 보여 줘야 했습니다. 제출 근거는 고정 커밋 또는 ZIP, README, 예제 데이터, 실행 방법, 실행 기록 최소 5건, 10쪽 설명서와 3분 이내 영상입니다. 당시 공지 마감은 12월 21일 20:00 KST였습니다. [대회 규칙](https://aifactory.space/ko/competitions/9326)
 
-## 2. Before and after
+## 2. 변경 전후 제안
 
-| Area | Before · attached proposal | After · proposed revision | How to tell it worked |
+| 영역 | 첨부 초안 | 수정 제안 | 합격 근거 |
 | --- | --- | --- | --- |
-| Entry points | CLI is the first UI. Browser is deferred. MCP has no boundary. | CLI first, then a thin web UI and stdio MCP over the same application contract. MCP exposes status and evidence metadata. | CLI and browser submit the same schema, and an MCP client reads the resulting run without creating another one. |
-| Hub and Workers | LangGraph stages and Deep Agents responsibilities are described together. | Hub owns eligibility, state transitions and approvals. Retrieval, drafting, and export are injectable Workers. Workers cannot call one another. | An import-boundary check rejects forbidden imports. The Hub works in tests with fake ports standing in for every Worker. |
-| Event identity | Duplicate and conflicting attempts are described. | Key an event by learner and attempt ID, compare canonical payloads, and identify each mistake episode independently. Bind answers and decisions to the current draft and step. | Identical replay, altered payload, simultaneous qualifying events, and a stale decision produce distinct, fixed outcomes. |
-| Durable resume | SQLite and a stable filename are specified. | Give the domain ledger, graph checkpoint, and filesystem one responsibility each. Link a fully staged file into place without overwrite, then reconcile its hash after restart. | Restarts before write and after publish both end with exactly one matching card. A different existing file is preserved and reported. |
-| Model and retrieval | Real embedding and real draft are planned, with cited excerpts and a fixed fixture. | Split deterministic CI from the authorized sample-only live run. Validate returned evidence IDs, claim support in the reviewed demo, and fixture compatibility. | CI never calls providers. The sample trace shows a real read tool and matching citation. A fabricated citation results in a hold. |
-| TDD and code quality | Acceptance examples exist. No code-quality pass or CI jobs are specified. | Start from failing behavior contracts. Add typecheck, lint, import boundaries, tests and a changed-diff review with concrete triggers. | The candidate shows RED and GREEN for the same behavior and a final clean check. Reviews show code paths and decisions, without a subjective “AI slop” score. |
-| Secrets and evidence | Logs and sample runs are planned. No Git scan scope is defined. | Check both candidate files and relevant Git history. Keep private notes and raw model output outside shared traces and submission artifacts. | CI shows the actual scanned commit range and a redacted result. A separate check verifies safe trace fields and processes only the intended sample corpus. |
-| Learning documentation | Sources and retrospective evidence are listed in the plan. | Use an LLM wiki with source records, insight pages, decision links, and short verification entries. Store meaningful plan changes as before, after, reason and evidence. | A reader can trace a changed decision back to an observed result and identify which claims still need verification. |
+| 진입점 | CLI 우선, 웹 후순위, MCP 경계 미정 | 동일한 계약을 CLI부터 웹과 `stdio` MCP까지 사용. MCP는 상태와 근거 메타데이터만 반환 | 웹과 CLI가 같은 입력 약속을 사용하고, MCP 조회로 실습이 추가 생성되지 않음 |
+| Hub와 Worker | LangGraph 단계와 Deep Agents 책임이 함께 기술됨 | Hub는 개입 자격·상태·승인을 맡고 검색·초안·내보내기는 교체 가능한 Worker에 위임 | 금지된 참조를 모듈 경계 검사에서 거부하고 Worker 대신 가짜 포트로 Hub를 검증 |
+| 이벤트 식별 | 중복과 충돌 사례 제시 | 학습자·시도 ID와 정규화한 입력을 비교하고, 오개념 에피소드를 독립 식별. 답안과 결정을 현재 카드와 단계에 결합 | 재전송, 같은 ID의 다른 입력, 동시 적격 요청, 오래된 결정에 구분되는 결과 |
+| 재개 | SQLite와 고정 파일명 | 도메인 기록, 그래프 체크포인트, 파일시스템에 각각 책임을 부여. 파일을 덮어쓰지 않고 게시하고 재시작 뒤 해시를 대조 | 쓰기 전·게시 후 재시작 모두 일치하는 카드 1개. 내용이 다른 기존 파일은 보존 후 충돌 보고 |
+| 모델과 검색 | 실제 임베딩·초안과 인용, 고정 예제 | 재현 가능한 CI와 승인된 공개 예제의 실제 모델 검증 분리. 인용 ID, 주장과 출처의 일치, 예제 계약 확인 | CI에서 모델 제공자를 호출하지 않음. 별도 기록에서 실제 읽기 도구와 인용 일치 확인. 가짜 인용은 보류 |
+| TDD·품질 | 합격 사례 있음, 품질 검사와 CI 미정 | 실패하는 동작부터 검사하고 타입·린트·모듈 경계·테스트·변경 리뷰 추가 | 같은 동작의 RED와 GREEN 확인. 품질 평가는 주관적 점수 대신 코드 경로와 판단 근거를 기록 |
+| 비밀값과 실행 근거 | 로그와 예제 실행 계획, Git 스캔 범위 미정 | 후보 파일과 관련 Git 이력 검사. 개인 노트와 모델 원문을 공유 로그·제출물에서 제외 | 실제 커밋 범위와 탐지값을 가린 결과를 남김. 별도 검사에서 기록 허용 항목과 합성 자료 범위 확인 |
+| 학습 문서 | 출처와 회고 근거를 계획에 열거 | 위키에 출처·인사이트·결정·검증을 연결하고 변경 전후, 이유, 근거를 기록 | 결정에서 실행 결과까지 추적할 수 있고 미검증 주장을 식별 가능 |
 
-## 3. Module boundaries
+## 3. 모듈 경계
 
-Use one TypeScript monorepo with npm workspaces and one lockfile. Start by pinning the available Node 24 patch and matching CI. Exact package versions are chosen after the compatibility check. SQLite stays local, and Fastify is a proposed HTTP adapter. Zod validates input at boundaries. Pure domain functions can receive typed values directly. The first frontend can use Vite and standard DOM/TypeScript, with a framework decision reopened only if UI state or team constraints justify it.
+TypeScript와 npm 워크스페이스, 잠금 파일 하나를 사용합니다. Node.js 24 패치 버전을 고정해 CI에서도 맞춥니다. 앱과 의존성 호환성을 확인한 뒤 패키지 버전을 선택합니다. 로컬에는 SQLite, HTTP 어댑터 후보로 Fastify, 입출력 경계의 검증에는 Zod를 사용합니다. 순수 도메인 함수는 검증된 타입 값을 받습니다. 웹은 초기 후보로 Vite와 표준 DOM·TypeScript를 제안합니다. 화면 상태나 팀 제약이 달라지면 프레임워크를 재검토합니다.
 
-| Module | Owner and role | Allowed dependencies |
+| 모듈 | 역할 | 허용 의존성 |
 | --- | --- | --- |
-| `apps/frontend` | Browser states, form input and presentation. Show prediction, explanation, transfer, approval and result. | Wire contracts and HTTP. Learner and approval rules stay in the backend. |
-| `apps/backend` | HTTP routes, local configuration and composition root. Binds ports to real Workers and adapters. | Application, wire contracts and implementations at composition. Routes call use cases. |
-| `apps/cli` | Replay fixtures, submit prediction and transfer answers, approve/reject, and show the same status as the web. | Wire contracts and the backend API. |
-| `apps/mcp` | Local stdio tool `get_practice_status` and, if needed by the first client, `list_practice_evidence`. Return allowlisted IDs/status/evidence metadata. | Wire contracts and the backend read API. No direct DB/vault access or write tool. Protocol messages on stdout and diagnostics on stderr. [MCP stdio specification](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/docs/specification/2026-07-28/basic/transports/stdio.mdx) |
-| `packages/core/quiz` | Grade a versioned question against the key and map a wrong option to a known misconception. | Quiz types and pure domain code. |
-| `packages/core/coaching` | Own the misconception episode, distinct-exercise count, qualification and silence reasons, draft lifecycle, and transfer outcome. Its application layer is the Hub. | Core value types and ports it calls. No concrete Worker, SDK, transport or storage imports. |
-| `packages/core/exercise` | Own authored fixture IDs and expected behavior, question/answer separation, current step and approval validity. | Pure domain code and a fixture catalog port. |
-| `packages/contracts` | Versioned event, client request/response, small normalized reason codes. | Shared types and runtime schemas. No domain repositories or app imports. |
-| `packages/workers` | Start as one workspace with `retrieval`, `drafting`, `export` feature modules. Retrieval reads allowlisted sections, drafting invokes Deep Agents with a catalog and scoped read capabilities, export writes the approved artifact. | Each module implements its own port with adapters and needs only injected functions for reads that the Hub grants. No sibling implementation or Hub imports. |
-| Backend outbound adapters | SQLite domain repositories, LangGraph graph runner/checkpointer, filesystem and approved trace sink. Start inside backend until a second consumer needs a separate package. | Core ports/contracts and their own external library. The graph driver invokes Hub transitions and delegates operations through ports. |
+| `apps/frontend` | 예측·해설·전이·승인·결과를 표시하고 입력을 받음 | 전송 계약과 HTTP. 학습 및 승인 규칙은 백엔드 소유 |
+| `apps/backend` | HTTP 경로와 로컬 설정, 포트와 구현을 연결하는 조립 지점 | 애플리케이션, 전송 계약, 조립에 필요한 구현. 경로는 유스케이스 호출 |
+| `apps/cli` | 테스트 예제를 재생하고 예측·전이 답안·승인·거절을 제출하며 상태 조회 | 전송 계약과 백엔드 API |
+| `apps/mcp` | 로컬 `stdio` 상태 도구 `get_practice_status`와 첫 클라이언트에 필요할 경우 `list_practice_evidence` | 백엔드 읽기 API와 허용한 ID·상태·근거 메타데이터만. 프로토콜은 stdout, 진단은 stderr. [MCP 표준 입출력 사양](https://github.com/modelcontextprotocol/modelcontextprotocol/blob/main/docs/specification/2026-07-28/basic/transports/stdio.mdx) |
+| `packages/core/quiz` | 버전별 정답으로 채점하고 오답 선택지를 오개념에 연결 | 퀴즈 타입과 순수 함수 |
+| `packages/core/coaching` | 오개념 에피소드, 서로 다른 문항 수, 개입·침묵·초안·전이 결과 관리. 애플리케이션 계층은 Hub | 도메인 값 타입과 호출 포트 |
+| `packages/core/exercise` | 예제 ID와 기대 동작, 질문·정답 공개 구분, 현재 단계와 승인 유효성 | 순수 도메인 코드와 예제 목록 포트 |
+| `packages/contracts` | 버전별 이벤트, 전송 요청·응답, 정규화한 사유 코드 | 공유 타입과 런타임 스키마 |
+| `packages/workers` | 검색은 허용 절을 읽고, 초안은 제한된 읽기 도구로 Deep Agents를 호출하며, 내보내기는 승인 결과 저장 | 개별 포트와 주입된 읽기 함수. 형제 구현이나 Hub 직접 참조 금지 |
+| 백엔드 외부 어댑터 | SQLite 저장, LangGraph 실행기와 체크포인트, 파일시스템과 승인된 실행 기록 | 코어 포트·계약, 해당 외부 라이브러리. 그래프 드라이버는 Hub 전이를 호출하고 포트로 실행을 위임 |
 
-**Meaning of decoupled.** At runtime the Hub calls Worker ports. At source level the Hub and Workers depend on the small contracts they share, and only composition chooses concrete implementations. Browser, CLI and MCP do not call Worker internals. Domain packages can compile in isolation. Rules should resolve aliases and type-only imports so path aliases cannot hide forbidden edges. Keep package entry points narrow. Add an interface where a real boundary needs substitution, not around every internal helper.
+위 경로와 도구 이름은 초기 제안입니다. 실제 경계는 [백엔드 구현 계획](../../../BACKEND-IMPLEMENTATION-PLAN.md)과 현재 소스에서 확인합니다.
 
-**LangGraph and Deep Agents.** LangGraph’s adapter coordinates the waiting points and resumes the current practice session. Deep Agents retrieves evidence and drafts an approved fixture’s presentation. It receives scoped read tools, for example `search_notes` and `read_attempts`, but no export or shell capability. Grade, eligibility, fixture expectations, transfer correctness, approvals and paths are deterministic backend decisions. The application verifies evidence IDs against a server-side tool result for the same run and source revision. Citation IDs establish provenance. A human checks whether the excerpt supports the explanatory claim in the submission examples. [Deep Agents TypeScript quickstart](https://docs.langchain.com/oss/javascript/deepagents/quickstart)
+**의존성 분리.** 실행 시 Hub는 Worker 포트를 호출합니다. 소스 코드에서는 양쪽이 작은 공통 계약을 참조하고, 실제 구현은 조립 지점에서만 선택합니다. 웹·CLI·MCP는 Worker 내부를 호출하지 않습니다. 도메인 패키지는 독립적으로 컴파일할 수 있어야 합니다. 별칭과 타입 전용 참조까지 해석해 금지 경계를 검사하고, 실제 교체가 필요한 곳에 포트를 둡니다.
 
-**Why this split.** A single local backend avoids distributed recovery and process supervision for the first learner. Sharing transport DTOs preserves the same contracts across entry points with minimal coupling. Making every Worker a separate service would require a job protocol and distributed tracing, without improving the first learning test. Direct CLI access to the DB would let ordinary client paths bypass the same approval and replay logic.
+**LangGraph와 Deep Agents.** LangGraph 어댑터는 대기와 재개를 조정합니다. Deep Agents는 `search_notes`, `read_attempts` 같은 범위가 제한된 읽기 도구로 근거와 예제를 준비합니다. 셸과 내보내기는 허용하지 않습니다. 채점, 개입, 기대 출력, 전이 판정, 승인과 쓰기 경로는 백엔드 규칙으로 결정합니다. 인용 ID는 같은 실행과 리비전의 서버 도구 결과에서 확인합니다. 인용 구절이 주장을 뒷받침하는지는 제출 예제를 사람이 대조합니다. [Deep Agents TypeScript 빠른 시작](https://docs.langchain.com/oss/javascript/deepagents/quickstart)
 
-## 4. Contracts that must hold across retries
+**분리 이유.** 로컬 백엔드 하나로 시작하면 분산 복구와 프로세스 감독 없이 첫 학습 흐름을 검증할 수 있습니다. 같은 전송 계약을 공유하면 웹·CLI·MCP의 승인과 재생 규칙이 일치합니다. Worker를 서비스마다 나누면 작업 프로토콜과 분산 추적이 필요해집니다. CLI가 DB에 직접 접근하는 방식은 백엔드의 승인 규칙을 우회하게 됩니다.
 
-- **Identity and qualification.** Use `(learnerId, attemptId)` as a unique key. The canonical event includes `exerciseId`, `quizRevision` and choice. An exact replay leaves state unchanged. A changed event under the same key produces `ATTEMPT_CONFLICT` without a side effect. Count distinct exercise IDs within the unresolved misconception episode. A correct answer on that concept or a successful transfer clears it. An exercise rejection suppresses a new prompt until that episode clears. Different concepts cannot move this episode. The fixture contract must agree on what “recent” means. For the first slice, use an episode bounded by the last correct answer, with no wall-clock expiry. If chronological replay is allowed, document an ordering rule and reject or explicitly handle out-of-order events.
-- **Authoritative state.** In one SQLite transaction, store the graded event, episode transition and a pending draft intent keyed by episode. Claim the intent once per attempt to run work and never hold the transaction across model I/O. For the local process, serialize graph advances per thread, and use conditional writes or unique keys for domain transitions. The SQLite domain ledger owns accepted commands, draft revision, approval and export record. The LangGraph checkpoint owns where traversal pauses. On restart the Hub reuses pending intent and recorded outcomes by operation ID. A crash after a model request but before its result is saved is explicitly an unknown provider outcome. It may need an explicit retry and must never publish two drafts or claim exactly one paid call across that window.
-- **Prediction and approval.** Use an opaque `thread_id` for graph state, and `draftId`, `draftRevision`, `step` and command ID to accept only the current pending action. Return the saved result for an identical accepted command. A stale draft, opposite decision or altered replay returns conflict. Persist the prediction before revealing the answer. The Web and MCP status projections must omit the answer until the reveal step.
-- **One approved note.** When approved, persist the note ID, target directory reference and immutable rendered artifact hash. Revalidate learner, scope, draft revision and approval before publishing. Stage the fully written file on the same filesystem. Publish with an atomic no-overwrite primitive supported by the target filesystem, such as linking the fully staged file into the final path. Fail closed on unsupported filesystems or a mismatched destination. On crash recovery after publish, compare the existing hash and mark exported only when it matches. Rejection writes zero notes. The adapter handles only app-owned temporary files and a configured folder, with validation of output paths and existing links. Never accept a path or command chosen by the model.
-- **Local and live evidence.** Default to fake provider tests and bundled, authored public-safe sample Markdown. The approved sample live run verifies retrieval, model tool use and draft quality with provider/version and redacted evidence. Personal vault files remain local unless the owner explicitly selects the passages and provider. A source excerpt is data. Learner information, note content, secret headers and system prompts stay out of shared diagnostics by default.
+## 4. 재시도 계약
 
-## 5. Test-first work units
+- **식별과 개입.** `(learnerId, attemptId)`를 고유 키로 삼고 `exerciseId`, `quizRevision`, 선택지를 정규화해 비교합니다. 같은 요청은 상태를 유지하고, 같은 키의 다른 요청은 부수 효과 없이 `ATTEMPT_CONFLICT`를 반환합니다. 미해결 에피소드에서 서로 다른 문항만 셉니다. 해당 개념의 정답이나 성공한 전이에서 에피소드를 해소합니다. 거절한 연습은 에피소드가 해소될 때까지 다시 제안하지 않는 안입니다. 최초 범위는 마지막 정답 이후이며 시간으로 만료시키지 않습니다. 재생 순서가 달라질 수 있다면 순서를 정의하고, 순서가 어긋난 입력은 거부하거나 따로 처리합니다.
+- **상태의 기준.** 채점 이벤트·에피소드·초안 예약을 SQLite 트랜잭션 하나로 저장하되 모델 호출 중에는 트랜잭션을 잡아 두지 않습니다. 스레드별 그래프 진행을 직렬화하고 조건부 쓰기나 고유 키로 도메인 전이를 보호합니다. SQLite는 수락된 명령·카드 리비전·승인·내보내기를 관리하고, 체크포인트는 그래프 대기 위치를 관리합니다. 재시작 후 작업 ID로 예약과 저장된 결과를 찾습니다. 모델 호출 직후 결과 저장 전에 종료되면 과금과 실행 여부를 확정할 수 없습니다. 명시적 재시도가 필요할 수 있으며 카드 중복을 막습니다.
+- **예측과 승인.** 그래프에는 불투명한 `thread_id`를 사용하고, `draftId`, `draftRevision`, `step`, 명령 ID를 대기 중인 동작과 비교합니다. 동일한 수락 명령은 저장 결과를 반환하고, 오래된 카드·반대 결정·변형 재전송은 충돌로 처리합니다. 예측을 기록한 뒤 해설을 공개합니다. Web과 MCP 응답에 그 전까지 정답을 포함하지 않습니다.
+- **카드 한 건 저장.** 승인 시 노트 ID·대상 폴더 참조·완성 파일 해시를 저장합니다. 게시 전에는 학습자·범위·리비전·승인을 다시 확인합니다. 같은 파일시스템에서 임시 파일을 완성한 뒤 덮어쓰기 없는 원자적 연산으로 게시합니다. 지원되지 않는 파일시스템이나 다른 내용의 대상에서는 보류합니다. 게시 후 종료된 경우 기존 해시가 맞을 때만 완료로 표시합니다. 거절 시 파일은 0개입니다. 임시 파일과 출력 위치는 앱이 관리하며, 모델이 정한 경로나 명령은 받지 않습니다.
+- **로컬과 실제 모델 근거.** 기본 검증은 가짜 제공자와 공유 가능한 합성 Markdown을 사용합니다. 승인된 실제 실행은 제공자·버전·공개 가능한 근거와 함께 검색, 도구 호출, 초안 품질을 검증합니다. 개인 볼트는 소유자가 구절과 제공자를 명시적으로 고른 경우에만 외부 입력으로 고려합니다. 학습자 정보, 노트 원문, 비밀 헤더, 시스템 프롬프트는 공유 진단 기록의 기본 항목에서 제외합니다.
 
-| Order and role | Work unit | Observable handoff |
+## 5. 테스트 우선 작업 단위
+
+| 순서와 역할 | 작업 | 인계 근거 |
 | --- | --- | --- |
-| 0 · Product and engineering | Confirm two wrong-answer fixtures, one correct reset, one transfer question, one expected log trace, one distractor and one shareable vault. Verify Node 24 with pinned Deep Agents, LangGraph, SQLite and MCP packages in a clean checkout. | Versioned fixture IDs, explicit inputs and outcomes, and a clean install check. Expected log order has a test and can be compared to the pinned runtime. |
-| 1 · Backend and verification | Local CLI vertical slice with pure eligibility, fake Workers and SQLite persistence. Finish one approved export before adding entry points. | RED/ GREEN evidence for no action, repeat, conflict, same misconception, reset and approval/reject. Reuse after restart and same-ID consistency pass with real local SQLite and sample filesystem. |
-| 2 · Backend and verification | Build sample-vault retrieval, Deep Agents drafting and LangGraph resume. Run reproducible fixtures first and use one authorized sample live run separately. | App proves tool call, source provenance, fixture answer, user prediction/transfer, hold on invalid evidence, durable resume and one approved file. |
-| 3 · Frontend and MCP | Connect the browser UI and stdio MCP to the same wire contract. Start from fixtures and add one end-to-end journey with each entry point. | Browser begins a prediction, advances and approves. MCP client lists the tool, reads status through a real stdio subprocess and handles backend unavailability. Neither entry point can reveal the answer early. |
-| 4 · Verification and delivery | Run candidate CI, independent read-only review and documentation check. Prepare the competition bundle once run evidence matches the candidate. | Required checks at the candidate revision, issues resolved or disposition recorded according to project workflow, and six labeled run records. Bundle is scanned and reproducible. |
+| 0 · 제품·개발 | 오답 두 문항, 초기화용 정답 하나, 전이 하나, 기대 실행 기록, 방해 자료, 공유 가능 볼트 확정. Node.js 24와 고정된 Deep Agents·LangGraph·SQLite·MCP 조합 확인 | 예제 버전·입출력·초기 설치 결과·기대 로그 테스트 |
+| 1 · 백엔드·검증 | 순수 개입 판정, 가짜 Worker, SQLite를 사용해 CLI로 승인 저장까지 구현 | 침묵·중복·충돌·같은 오개념·초기화·승인·거절의 RED와 GREEN, 재시작과 동일 ID 복구 |
+| 2 · 백엔드·검증 | 합성 볼트 검색, Deep Agents 초안, LangGraph 재개. 고정 예제를 먼저 실행하고 승인된 실제 모델 실행은 따로 확인 | 도구 호출, 출처와 정답, 예측·전이, 잘못된 인용 보류, 재개와 파일 한 건 |
+| 3 · 프런트엔드·MCP | 같은 계약에 웹과 `stdio` MCP 연결. 각 진입점에서 전체 흐름 확인 | 웹 예측부터 승인까지, MCP 도구 목록·조회·백엔드 장애, 예측 전 답안 비공개 |
+| 4 · 검증·제출 | 후보 CI, 읽기 전용 독립 리뷰와 문서 검사 후 대회 제출물 준비 | 같은 후보의 완료 검사, 지적 처리, 실행 기록 6건과 재현 가능한 검사 완료 묶음 |
 
-Phase 1 pairs the failure and repair for each behavior, then refactors. A clean compile or missing dependency is insufficient RED evidence. Record the behavior expectation and the assertion that failed. Later phases add contract tests at the new boundaries. Use an injectable clock and fixed attempts when order matters. A reviewer reads callers, the diff, and the exact failing case before assessing correctness.
+첫 단계의 RED는 같은 동작을 고치기 전후로 확인합니다. 컴파일 실패나 빠진 의존성 대신 어떤 동작 검증이 실패했는지 기록합니다. 경계가 추가되면 계약 테스트를 붙입니다. 순서가 중요한 검사에서는 주입 가능한 시계와 고정 입력을 쓰고, 리뷰에서는 호출부·변경 내용·재현 입력을 대조합니다.
 
-### Acceptance scenarios
+### 합격 사례
 
-| Case | Expected evidence |
+| 사례 | 기대 근거 |
 | --- | --- |
-| First wrong answer or two different misconceptions | No prompt, draft or provider call. Trace contains the fixed silence reason. |
-| Two distinct exercises miss the same concept | One draft linked to the seeded target note. An exact duplicate, or another mistake while pending, adds no draft. Reused ID with changed payload conflicts. Concurrent qualifying requests still yield one pending draft. |
-| Preference A and B | Code trace and action sequence differ in presentation and agree on the fixture, learning objective and expected result. |
-| No usable source or fabricated evidence ID | Recorded hold. No grounded result or export is offered. |
-| Prediction and transfer | Answer is absent before prediction. The authored dynamic-interrupt fixture logs the interrupted node’s prefix twice and the previously completed setup once. The post-approval example effect occurs logically once even across the publish/checkpoint recovery window. Transfer uses a different authored question. A correct transfer resets the episode. |
-| Approve, reject and stale decision | Approved artifact appears once. Reject writes nothing. Reject then approve on the same stale draft conflicts. One restart before export and one after publication exercise recovery. A different existing file is untouched and produces a collision. |
-| Client contract | One seeded run is visible via CLI, browser, and read-only MCP without accidental mutations or private fields in the MCP response. |
+| 첫 오답 또는 서로 다른 오개념 | 제안, 초안, 모델 호출 0건이며 정해진 침묵 사유 기록 |
+| 서로 다른 두 문항에서 같은 오개념 | 연결된 출처를 가진 초안 한 건. 중복·대기 중 추가 오답은 새 초안 0건, 같은 ID의 다른 입력은 충돌. 동시 요청에도 한 건 |
+| 제시 방식 A와 B | 실행 기록과 동작 설명의 제시 방식은 다르지만 예제, 목표, 기대 결과는 일치 |
+| 쓸 수 있는 근거 없음 또는 가짜 인용 | 보류 사유 기록. 근거 있는 결과나 내보내기 제공 없음 |
+| 예측과 전이 | 예측 전 정답 없음. 실행 예제에서 중단 노드 앞부분 두 번, 이미 끝난 준비 한 번. 승인 후 효과는 복구를 포함해 한 번. 다른 전이 문항 사용, 정답에서 에피소드 해소 |
+| 승인·거절·오래된 결정 | 승인 결과 한 건, 거절 0건. 같은 오래된 카드에 거절 후 승인하면 충돌. 게시 전과 직후 재시작 확인. 다른 기존 파일은 보존 |
+| 클라이언트 계약 | 같은 실습을 브라우저·CLI·읽기 전용 MCP에서 조회하며 조회만으로 데이터나 비공개 정보가 바뀌거나 노출되지 않음 |
 
-### UI planning and later measurements
+### 웹 계획과 후속 측정
 
-The Gestalt reference was read for this plan. Applicable UI rows: **purpose, proximity, similarity, common region and accessibility**. Measure after the UI is implemented. At the prediction and approval states, check that the primary action is visible in a 900px-high desktop viewport, the question/input/error/action sit in one bounded area, there is one visually filled primary action per actionable state, and related and unrelated elements have at least a 2:1 spacing ratio at the form boundary. Measure foreground contrast (4.5:1 for standard text, 3:1 for large text), interactive targets (44px target), visible Tab focus and text labels for states. Also inspect a narrow mobile viewport and verify that keyboard order follows visual order. No visual asset or storyboard is designed in this plan. The future submission video gets its own applicable Gestalt rows at production planning.
+게슈탈트 체크리스트에서 목적, 근접성, 유사성, 공통 영역, 접근성을 적용합니다. 구현 후 높이 900px에 주 행동이 보이는지, 질문·입력·오류·버튼이 같은 영역인지, 채운 주 버튼이 하나인지, 폼 안팎 간격비가 최소 2:1인지 잽니다. 대비는 일반 글자 4.5:1, 큰 글씨 3:1, 누름 영역은 44px를 기준으로 합니다. 키보드 포커스, 상태 문구, 좁은 모바일 화면과 시각 순서에 맞는 키보드 이동도 검사합니다. 제출 영상은 제작 계획에서 별도 적용 항목을 고릅니다.
 
-## 6. CI, security and code quality
+## 6. CI, 보안, 코드 품질
 
-Proposed required checks on each PR and verification after authorized merge, tied to the candidate revision. Add this workflow in the first implementation unit, with the agreed project workflow as the lifecycle authority. Configure the actual repository only when authorized.
+필수 검사는 각 PR의 후보 리비전에 묶고, 승인된 병합 뒤에도 검사합니다. 진행·검토·게시 기준은 지정된 프로젝트 작업 절차를 따릅니다.
 
-| Gate | Proposed command or evidence | Failure condition |
+| 검사 | 제안과 근거 | 실패 판정 |
 | --- | --- | --- |
-| Clean reproducibility | Pinned Node/npm, root `npm ci` and lockfile. Run sample CLI on a fresh seeded workspace. | Install fails or the first smoke requires local private files or credentials. |
-| Types | Root `npm run typecheck` invokes `tsc --noEmit` across every workspace. | Compile error, unknown wire shape accepted at boundary, or a workspace omitted from the check. |
-| Lint and dependency boundary | Root `npm run lint` runs ESLint with zero warnings. `npm run check:architecture` checks actual resolved imports and cycles. | A Worker imports a sibling or Hub implementation, a client imports backend internals, or lint reports a violation. |
-| Behavioral tests and artifacts | `npm test` runs pure domain, port contract, deterministic integration and selected restart cases. `npm run build` covers shippable clients including web and MCP. | A required check fails or is skipped. No live provider keys in normal CI. |
-| Leaks | Pin Gitleaks. With full commit history and validated base/head OIDs, scan PR commits with `gitleaks git --log-opts="--diff-merges=first-parent BASE..HEAD" --redact=100` (replace placeholders with actual OIDs). Scan the clean candidate file tree and directory staged for the submission with `gitleaks dir <directory> --redact=100`. At bootstrap scan all reachable refs with `gitleaks git --log-opts="--all --diff-merges=first-parent" --redact=100`. Log revision and scan scope. | Any detection, missing commit/range, or scanner failure blocks release. Handle false positives with documented narrow exceptions. A real exposed key must be revoked or rotated. Do not publish raw scan artifacts. [Gitleaks commands](https://github.com/gitleaks/gitleaks#commands) |
-| Review and delivery | Read-only reviewer receives a fixed diff, contract, evidence and open risks after candidate checks. Require intended PR statuses using the hosting rules, record what actually ran on the reviewed revision, and keep protected integration separate from approval. | A blocking finding or missing/skipped mandatory check leaves the candidate pending. CI itself must not be path-skipped for changes to shared build, wiki, or policies. [GitHub required status checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks) |
+| 설치·재현 | 고정 Node.js/npm과 잠금 파일로 루트에서 `npm ci`, 새 합성 데이터로 CLI 기본 흐름 | 설치 실패 또는 개인 자료·자격 증명 의존 |
+| 타입 | 루트 `npm run typecheck`의 `tsc --noEmit`로 전 워크스페이스 검사 | 컴파일 오류, 허용되지 않은 전송 형태, 검사 누락 |
+| 린트·의존성 | `npm run lint` 경고 0, 제안 명칭 `npm run check:architecture`로 실제 경로·순환 참조 검사 | Worker의 형제·Hub 참조, 클라이언트의 서버 내부 참조, 린트 위반 |
+| 테스트·빌드 | `npm test`로 도메인·포트·통합·재시작 검사, `npm run build`로 웹·MCP 등 빌드 | 필수 검사 실패·누락. CI에 실제 모델 키 사용 금지 |
+| 비밀값 | 버전 고정 Gitleaks로 `gitleaks git --log-opts="--diff-merges=first-parent BASE..HEAD" --redact=100`(실제 커밋 ID 대입), `gitleaks dir <directory> --redact=100`, 최초에는 `gitleaks git --log-opts="--all --diff-merges=first-parent" --redact=100`. 리비전과 범위 기록 | 탐지, 기준 누락, 검사 실패 시 보류. 오탐 예외는 좁게 기록. 실제 키는 폐기하거나 교체하고 원시 스캔 결과는 게시하지 않음. [Gitleaks 명령](https://github.com/gitleaks/gitleaks#commands) |
+| 리뷰·전달 | 고정 변경 내용, 계약, 근거, 위험을 독립 리뷰에 전달. 실제 필요한 PR 체크를 후보 기준으로 기록 | 차단 결함이나 필수 검사 누락 시 보류. 공통 빌드·위키·정책 변경도 검사 대상. [GitHub 필수 상태 검사](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks) |
 
-**Code-quality review rubric.** For each row, record `PASS`, `FIX FIRST`, or `N/A` with a file, example and reason. A green linter leaves semantic judgments to the reviewer.
+실제 의존성 검사 명령은 `npm run check:boundaries`입니다. 현행 명령은 [README](../../../README.md)에서 확인합니다.
 
-| Criterion | What the reviewer asks for |
+### 코드 리뷰 기준
+
+각 항목에 판정 `PASS`, `FIX FIRST`, `N/A`와 파일, 사례, 이유를 붙입니다.
+
+| 항목 | 확인할 내용 |
 | --- | --- |
-| One rule, one owner | Eligibility, approval and replay decisions have one authoritative place. Point to both users of a shared rule before consolidating it. |
-| Straightforward control flow | Each branch maps to a named behavior or failure mode. Look for duplicated conditions, dead branches, swallow-all catches and wrappers with no policy. Keep domain sequencing readable. |
-| Safe boundaries | Inputs are decoded once per trust boundary. Remove unchecked assertions where parsing can establish the invariant. Map known errors, keep unknown errors visible, and verify secrets and private payloads do not cross the wrong boundary. |
-| Meaningful evidence | Tests assert observable outcomes such as one artifact or no provider call. No tests that only prove a mock was invoked by itself, and no arbitrary coverage percentage as a release verdict. |
-| Supported code and docs | New symbols have a caller in the actual entry points, framework APIs match pinned versions, and comments explain invariant or decision. Record the trigger, consequence and smallest fix for review findings. |
+| 규칙 소유자 | 개입·승인·재생 판정에 각각 한 곳의 기준이 있는지 확인합니다. 통합 전에는 공통 규칙을 쓰는 양쪽 호출부를 찾습니다. |
+| 제어 흐름 | 분기가 기능 동작이나 실패에 대응하는지 봅니다. 중복 조건, 도달하지 않는 분기, 오류를 삼키는 처리, 규칙 없는 래퍼를 확인합니다. |
+| 안전한 경계 | 신뢰 경계마다 한 번 검증하고 확인되지 않은 단언을 제거합니다. 알려진 오류는 구분하고 알려지지 않은 오류는 식별할 수 있게 합니다. 비밀값·개인 데이터가 잘못된 경계를 넘지 않는지 봅니다. |
+| 의미 있는 검증 | 파일 한 개 생성이나 모델 호출 0회 같은 관찰 결과를 검증합니다. 가짜 객체의 호출 여부나 임의 커버리지 수치만으로 완료를 판정하지 않습니다. |
+| 실제로 쓰이는 코드와 문서 | 새 기능에 진입점의 호출부가 있고 고정한 버전의 API를 쓰는지 확인합니다. 주석은 결정의 이유나 지켜야 할 조건을 설명합니다. 지적에는 재현 조건, 영향, 최소 수정안을 남깁니다. |
 
-Gitleaks detects patterns in the scanned inputs. Runtime logs, provider tracing and authorization are checked separately. Restrict logging to allowlisted fields and sanitize outgoing headers. If any private trace sink is later enabled, validate its own destination, authentication, and outbound request headers independently of the event-body checks.
+Gitleaks는 스캔 대상의 패턴을 찾습니다. 실행 로그, 외부 제공자 추적, 권한은 따로 검증합니다. 로그 필드를 제한하고 외부 전송 헤더의 민감값도 제거합니다. 비공개 실행 기록 전송을 켠다면 이벤트 본문과 별도로 목적지, 인증, 요청 헤더를 점검합니다.
 
-## 7. LLM wiki and the insight-to-evidence link
+## 7. 위키와 근거 연결
 
-Use the repository’s Markdown as the team project wiki. Keep the runtime’s approved learner card as a separate output in Obsidian. Start with `docs/wiki/index.md` and store source records, insights and decisions only as questions arise. Use the current project workflow for gate status and link to it. Keep a single current plan and link older decisions to the one that superseded them.
+저장소 Markdown은 개발 위키로 사용하고, 승인된 학습 카드는 Obsidian에 따로 저장합니다. `docs/wiki/index.md`에서 출처·인사이트·결정으로 연결하고, 현재 적용하는 계획과 이를 대체한 결정을 추적합니다.
 
-- **Source record** — title, stable source ID, exact section/path, revision or content hash, date and access level. Use metadata or safe summaries in the shared wiki for private material.
-- **Insight** — a specific claim, a concrete example, its evidence and its limits. Use `proposed`, `verified`, or `superseded`. The LLM can draft and propose links. A person confirms citations and meaning before promoting a claim.
-- **Decision and plan delta** — write before, after, reason, the changed acceptance case and verification status. Link the insight to the affected work unit, immutable code revision and run output after execution. Keep one stable ID across title or filename changes. Validate references, missing anchors and orphaned records as the wiki grows.
-- **Run evidence** — keep one record per run with candidate revision, scenario/input fixture version, output, evidence links and verified, simulated or unverified status. Share IDs and curated outputs, not secret values or raw vault content. Use no collected real learner data for the submitted demo.
+- **출처** — 제목, 고정 ID, 정확한 절·경로, 리비전·해시, 날짜와 접근 수준. 개인 자료는 안전한 요약이나 메타데이터로만 공유합니다.
+- **인사이트** — 주장, 사례, 근거, 한계를 담고 `proposed`, `verified`, `superseded`로 표시합니다. 모델이 초안을 낼 수 있고, 인용과 의미의 확정은 사람이 합니다.
+- **계획 변경** — 변경 전후, 이유, 합격 사례와 검증 상태를 적습니다. 작업 단위, 고정 리비전, 실행 결과를 연결합니다. 제목·파일명이 바뀌어도 ID를 유지하고 링크·문서 내 위치·연결되지 않은 항목을 검사합니다.
+- **실행 근거** — 후보 리비전, 입력 예제 버전, 출력, 근거 링크와 검증·모의·미검증 구분을 남깁니다. 공유 자료에는 선별한 결과와 ID를 사용하고, 실제 학습자 수집 데이터는 제출 예제에 포함하지 않습니다.
 
-**Example entry (proposed)** — Before: “Resume continues immediately after `interrupt()`.” After: “The paused node starts from its beginning. Put external writes in the approved effect path and use a stable operation ID.” Reason: documented runtime behavior. Verification: compare both authored TypeScript traces and the restart export test. Status: official documentation supports the claim, while this project’s fixture results are pending.
+**당시 제안 예시.** 변경 전에는 `interrupt()` 다음 줄부터 재개한다고 가정했습니다. 변경 후 제안은 중단된 노드가 처음부터 재실행된다는 점을 반영해 승인된 외부 효과를 별도 경로로 두고 고정 작업 ID를 사용한다는 것입니다. 공식 문서는 재개 동작의 근거이며, 예제 두 가지의 TypeScript 실행 기록과 저장 재시작 검증은 당시 예정 단계였습니다.
 
-## 8. Finish condition
+## 8. 종료 기준
 
-Target six submission records: action with approved export, silence on first mistake, duplicate silence, preference comparison, evidence hold, and user rejection. Include the first learner’s prediction and transfer as separate observations. Report model use, inherited material, what was built, and remaining limits. Publish only the authorized bundle and selected evidence. A successful exercise with one learner supports a feasibility claim with a concrete example. A broader learning-effect claim would require more learners and topics.
+승인 저장, 첫 오답 침묵, 중복 침묵, 제시 방식 비교, 근거 부족 보류, 사용자 거절의 실행 기록 6건을 목표로 합니다. 예측과 전이는 각각 관찰하고 모델 사용, 재사용한 자료, 구현 범위, 남은 한계를 보고합니다. 승인된 묶음과 선별된 근거만 제출합니다. 학습자 한 명의 결과는 해당 예제의 실현 가능성을 보여 줍니다. 일반화된 학습 효과를 판단하려면 학습자와 주제를 늘려야 합니다.
 
-**Open implementation choices** — Approve the sample corpus and live provider for the real demo, confirm what counts as an intervening correct answer, and agree on whether a browser is required in the submitted artifact. The working assumption is a browser plus MCP after the verified CLI slice. If packaging time is tight, preserve the reproducible CLI, trace and approval path first and report any incomplete client as such.
+**당시 미정이었던 선택.** 공유할 자료와 실제 모델 제공자, 중간 정답의 범위, 제출물에서 브라우저가 필수인지 확정할 필요가 있었습니다. 잠정 안은 CLI 실행을 확인한 다음 웹과 MCP를 붙이는 것이었습니다. 제출 준비 시간이 부족하면 재현 가능한 CLI와 실행 추적, 승인 경로를 우선하는 안입니다.
 
-**Plan validation scope** — This draft is backed by local reads and official documentation. No application code, Git setup, packages, workflow YAML, remote calls to model providers, or Obsidian writes were performed for this plan.
+**초안의 검증 범위.** 당시에는 로컬 자료와 공식 문서를 읽었습니다. 코드 작성, Git 설정, 의존성 설치, CI YAML 작성, 실제 모델 호출, Obsidian 쓰기는 이 계획 검토에서 수행하지 않았습니다.

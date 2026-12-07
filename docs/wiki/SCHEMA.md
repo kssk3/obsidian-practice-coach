@@ -1,19 +1,21 @@
-# Wiki schema
+# 위키 기록 규칙
 
-Use [the index](index.md) to find the current domain policy. The wiki is development documentation. The coach reads its authored fixture corpus under `fixtures/`.
+[위키 목차](index.md)에서 현재 적용되는 기능 규칙을 찾을 수 있습니다. 이 위키는 개발용 문서이며, 학습 코치는 `fixtures/`의 합성 학습 자료를 읽습니다.
 
-## Where information belongs
+## 기록 위치
 
-- `raw/<module>/` holds the code-derived baseline and later change or verification records. Preserve each record and append a new file for a correction or a new candidate. Record the source revision or the file hashes for a local candidate, the exact identifiers, the evidence, and its limits.
-- `knowledge/<domain>.md` presents current behavior in one Markdown page for people and agents. Include `title`, `doc_type: knowledge_summary`, `tags`, `sources`, `last_updated` and a visible summary. Link directly to the supporting raw records.
-- [Sources](sources.md) gives references a stable ID, revision, and location. Keep private vault content out of the project.
-- [The decision log](log.md) records an ID, work ID, status, Before, After, evidence, and limit. Use `proposed` for a change awaiting implementation or evidence, `verified` for a supported outcome at a specific revision, and `superseded` with a replacement decision ID when applicable.
+- `raw/<module>/`에는 코드에서 추출한 기준 스펙과 이후 변경·검증 기록을 보관합니다. 정정이나 새 후보 기록은 기존 파일을 보존하고 새 파일로 추가합니다. 소스의 Git 리비전 또는 로컬 후보의 파일 해시, 실제 식별자, 검증 근거, 한계를 남깁니다.
+- `knowledge/<domain>.md`에는 사람이 읽고 에이전트가 참고하는 현재 동작을 정리합니다. 메타데이터 필드 `title`, `doc_type: knowledge_summary`, `tags`, `sources`, `last_updated`와 본문 요약을 넣습니다. 근거가 된 `raw` 문서를 직접 연결합니다.
+- [출처 목록](sources.md)에는 출처마다 고정 ID, 리비전, 위치를 적습니다. 개인 볼트 자료는 프로젝트 밖에 둡니다.
+- [결정 기록](log.md)에는 항목 ID와 작업 ID, 상태, 변경 전후, 근거와 한계를 담습니다. 검사기가 읽는 필드명 `Work ID`, `Status`, `Before`, `After`, `Evidence`, `Limit`과 출처 표기 `source <ID>`는 그대로 사용합니다. 설명은 한국어로 작성합니다. 구현이나 근거가 필요한 항목은 `proposed`, 특정 리비전에서 확인한 결과는 `verified`, 대체된 결정은 `superseded`로 표시합니다. 마지막 경우 `Superseded by`에 대체 항목 ID를 적습니다.
 
-## Review a change
+<a id="review-a-change"></a>
 
-1. Before implementation, read affected knowledge pages, then follow their raw links. Record the affected policies, identifiers, callers, and expected behavior in the work unit or decision.
-2. After implementation, add a raw change record from the actual candidate, affected contracts, test output, and review. Check for changes in policy, inputs, outputs, and exceptions.
-3. Review that interpretation against the candidate under the [project workflow](../project/WORKFLOW.md). Promote verified behavior to the affected knowledge pages and update the index and decision log. Keep unverified changes in the decision log.
-4. Run `npm run wiki:lint`. Also compare cited behavior and identifiers with the code and verify that the index and knowledge agree. Link lint checks file targets and log structure. Review checks the meaning and freshness of the policy.
+## 변경 검토 절차
 
-The first slice uses local candidate hashes and manual review. The [LINE Plus reference](https://techblog.lycorp.co.jp/ko/llm-wiki-code-driven-knowledge-ssot) automates raw updates from source PR merges, with a reviewed spec PR before ingest into knowledge.
+1. 구현 전에 영향을 받는 `knowledge` 문서와 그 근거가 된 `raw`를 확인합니다. 바뀌는 정책, 식별자, 호출하는 쪽, 기대 동작을 작업 문서나 결정 기록에 적습니다.
+2. 구현한 후보의 코드와 계약, 테스트 결과, 리뷰를 바탕으로 새 `raw` 기록을 추가합니다. 정책과 입력·출력, 예외 규칙이 어떻게 달라졌는지 적습니다.
+3. [프로젝트 작업 절차](../project/WORKFLOW.md)에 따라 기록이 실제 후보의 동작과 맞는지 확인합니다. 검증을 마친 동작을 현재 정책에 반영하고 목차와 결정 기록도 갱신합니다. 검증 전 제안은 결정 기록에 남깁니다.
+4. `npm run wiki:lint`를 실행합니다. 이 검사는 링크 대상과 기록 형식을 확인합니다. 설명의 정확성, 식별자 일치, 최신성, 목차와 본문 일관성은 코드와 직접 대조합니다.
+
+초기 적용은 로컬 후보 해시와 수동 검토로 진행했습니다. 현재 프로젝트에는 PR 병합과 정책 갱신을 연결하는 자동화가 없습니다. [LINE Plus 사례](https://techblog.lycorp.co.jp/ko/llm-wiki-code-driven-knowledge-ssot)에서는 코드 PR 병합을 감지해 변경 스펙 PR을 만들고, 사람이 검토해 병합하면 그 내용을 `knowledge`에 반영합니다.
