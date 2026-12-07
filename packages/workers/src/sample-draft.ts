@@ -3,9 +3,9 @@ import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync }
 import { basename, dirname, join, resolve } from "node:path";
 import type { DraftWorker, Evidence } from "../../contracts/src/index.js";
 
-const heading = "Interrupt and resume";
+const heading = "중단과 재개";
 const sourceId = "synthetic-interrupt-resume";
-const sampleExcerpt = "When an interrupted node resumes on the same thread, it starts again from the beginning of that node.";
+const sampleExcerpt = "같은 스레드에서 중단된 노드를 재개하면, 그 노드의 처음부터 다시 실행됩니다.";
 const fixtureRoot = resolve(import.meta.dirname, "../../..");
 const projectRoot = basename(fixtureRoot) === "dist" ? dirname(fixtureRoot) : fixtureRoot;
 const corpus = join(projectRoot, "fixtures");
@@ -50,10 +50,10 @@ export const draftFromSamples: DraftWorker = ({ misconception, preference }) => 
 
   return {
     question: preference === "actions"
-      ? "List what the operator observes as a setup operation starts, a node pauses for approval, and the operator resumes it."
-      : "Predict the log order for a completed setup node followed by an approval node that logs before interrupt() and after resume, and then exports.",
+      ? "준비 작업이 끝나고, 승인 노드가 승인을 기다리며 멈췄다가, 운영자가 재개하고, 카드를 내보낼 때까지 운영자가 보게 되는 동작을 순서대로 적으세요."
+      : "준비 노드는 `setup`, 승인 노드는 interrupt() 전에 `before`·재개 뒤에 `after`, 내보내기 노드는 `export`를 남깁니다. 승인하고 재개하면 로그가 어떤 순서로 찍힐까요?",
     evidence: [evidence],
-    explanation: "Resuming an interrupted node starts that node from its beginning. A completed setup node is not repeated. Move one-time effects to a separate node after approval and make those effects safe to retry.",
+    explanation: "재개하면 멈췄던 승인 노드가 처음부터 다시 실행되므로 `before`가 두 번 찍힙니다. 이미 끝난 준비 노드는 다시 실행되지 않습니다. 한 번만 실행해야 하는 처리는 승인 뒤의 별도 노드로 옮기고, 재시도해도 중복되지 않게 만드세요.",
     expectedTrace: ["setup", "before", "before", "after", "export"],
     transferQuestion: "한 번만 실행해야 하는 저장 처리는 어디에 두면 좋을까요?",
     transferOptions: [

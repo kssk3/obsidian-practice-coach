@@ -260,25 +260,26 @@ function viewOf(card: Card): CardView {
 }
 
 function renderMarkdown(card: Card): string {
-  const { question, explanation, expectedTrace, transferQuestion, transferAnswer, evidence } = card.draft;
+  const { question, explanation, expectedTrace, transferQuestion, transferAnswer, transferOptions, evidence } = card.draft;
+  const answerLabel = transferOptions?.find(({ id }) => id === transferAnswer)?.label;
   return [
-    "# Obsidian Practice Coach",
+    "# Obsidian 연습 카드",
     "",
-    "## Prediction",
+    "## 예측 문제",
     question,
     "",
-    "## Explanation",
+    "## 해설",
     explanation,
     "",
-    expectedTrace.join(" → "),
+    `실제 로그 순서: ${expectedTrace.join(" → ")}`,
     "",
-    "## Transfer",
+    "## 전이 문제",
     transferQuestion,
     "",
-    `Expected answer: ${transferAnswer}`,
+    `정답: ${answerLabel === undefined ? transferAnswer : `${answerLabel} (${transferAnswer})`}`,
     "",
-    "## Evidence",
-    ...evidence.map(({ citationId, heading, revision }) => `- ${heading} (${citationId}, rev ${revision})`),
+    "## 근거",
+    ...evidence.map(({ citationId, heading, revision }) => `- ${heading} (${citationId}, 리비전 ${revision})`),
     "",
   ].join("\n");
 }
