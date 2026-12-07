@@ -28,7 +28,8 @@ const solved = { explanation: "재개하면 승인 노드가 처음부터 다시
 const cards = {
   prediction: { ...base, revision: 1, phase: "prediction" },
   transfer: { ...base, ...solved, revision: 2, phase: "transfer", transferQuestion: "한 번만 실행해야 하는 저장 처리는 어디에 두면 좋을까요?", transferOptions: options },
-  approval: (correct) => ({ ...base, ...solved, revision: 3, phase: "approval", transferCorrect: correct }),
+  // The hub keeps the options on every phase after prediction (packages/hub viewOf).
+  approval: (correct) => ({ ...base, ...solved, revision: 3, phase: "approval", transferCorrect: correct, transferOptions: options }),
   exported: { ...base, revision: 4, phase: "exported", filename: "practice.md" },
 };
 
@@ -129,24 +130,32 @@ function assertRules(m, scene) {
   assert.ok(m.questionToAnswer <= 48, `${scene}: 질문과 답안 사이 ${m.questionToAnswer}px`);
 }
 
-test("the quiz preselects no answer and sends nothing until one is chosen", async (t) => {
+const submitState = (page) => page.evaluate(() => ({
+  disabled: document.querySelector("form button[type=submit]").disabled,
+  status: document.getElementById("status").textContent,
+}));
+
+test("the quiz preselects no answer and keeps submit disabled, with a reason, until one is chosen", async (t) => {
   if (skip) return t.skip("Chrome not found");
   for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
     const { page, state } = await open(viewport);
     await page.goto(origin);
     await page.waitForSelector("input[name=answer]");
+    await settle(page);
     const m = await page.evaluate(measure);
     assertRules(m, `퀴즈 ${viewport.width}px`);
     assert.equal(m.checkedAnswers, 0);
-    await page.click("form button[type=submit]");
-    assert.match(await page.locator("#status").textContent(), /오류: 내 답변을 하나 고르세요/);
-    await page.waitForTimeout(150);
+    const before = await submitState(page);
+    assert.equal(before.disabled, true, "답을 고르기 전에는 제출 비활성");
+    assert.match(before.status, /내 답변을 고르면 제출할 수 있어요/);
+    await page.check("input[name=answer][value=wrong]");
+    assert.equal((await submitState(page)).disabled, false, "답을 고르면 제출 활성");
     assert.equal(state.posts.length, 0);
     await page.close();
   }
 });
 
-test("a full practice keeps the rules, hides excerpts before prediction and grades both choices", async (t) => {
+test("a full practice shows feedback first, then the transfer question, then the verdict above the decision", async (t) => {
   if (skip) return t.skip("Chrome not found");
   const { page, state } = await open();
   await page.goto(origin);
@@ -162,37 +171,52 @@ test("a full practice keeps the rules, hides excerpts before prediction and grad
   assert.equal(prediction.excerpts, 0, "예측 전에는 발췌를 그리지 않음");
   assert.deepEqual(await page.locator(".question code").allTextContents(), ["before", "after"], "`이름`은 코드로 표시하고 백틱은 숨김");
 
+  // Right after the prediction: its feedback is the only focus (Brilliant, Duolingo).
   state.plan.push({ body: { code: "PREDICTION_RECORDED", card: cards.transfer } });
   await page.fill("textarea", "setup → before → after → export");
   await page.click("form button[type=submit]");
-  await page.waitForSelector("input[name=transfer]");
+  await page.waitForSelector(".compare");
   await settle(page);
+  const review = await page.evaluate(measure);
+  assertRules(review, "예측 피드백");
+  assert.equal(await page.locator("input[name=transfer]").count(), 0, "피드백 화면에는 다음 질문이 아직 없음");
+  assert.equal(await page.locator("[aria-current=step]").textContent(), "2예측", "피드백은 2단계에 속함");
+  assert.equal(await page.locator(".compare .typed").textContent(), "setup → before → after → export", "내 예측과 실제 로그를 나란히 표시");
+  assert.equal(await page.locator(".compare .trace [data-kind=rerun]").count(), 1, "다시 실행된 로그 표시");
   await page.click(".evidence summary");
+  assert.equal((await page.evaluate(measure)).excerpts, 1, "예측 뒤에는 발췌 표시");
+
+  await page.click("button:has-text('전이 문제 풀기')");
+  await page.waitForSelector("input[name=transfer]");
   const transfer = await page.evaluate(measure);
   assertRules(transfer, "전이 문제");
   assert.equal(transfer.checkedAnswers, 0, "전이 선택지를 미리 고르지 않음");
-  assert.equal(transfer.excerpts, 1, "예측 뒤에는 발췌 표시");
-  assert.equal(await page.locator(".compare .typed").textContent(), "setup → before → after → export", "내 예측과 실제 로그를 나란히 표시");
-  assert.equal(await page.locator(".compare .trace [data-kind=rerun]").count(), 1, "다시 실행된 로그 표시");
+  assert.equal(await page.locator("details.recap").getAttribute("open"), null, "앞 해설은 접어 둠");
+  const waiting = await submitState(page);
+  assert.equal(waiting.disabled, true, "선택 전 제출 비활성");
+  assert.match(waiting.status, /선택지를 고르면 답변을 제출할 수 있어요/);
 
+  // A reload returns to the question, not to the feedback already seen; the prediction is still there.
   state.plan.push({ body: { code: "COACHING_READY", card: cards.transfer } });
   await page.reload();
   await page.waitForSelector("input[name=transfer]");
   await settle(page);
+  await page.click("details.recap summary");
   assert.equal(await page.locator(".compare .typed").textContent(), "setup → before → after → export", "새로고침 뒤에도 내 예측 유지");
-  const sent = state.posts.length;
-  await page.click("form button[type=submit]");
-  assert.match(await page.locator("#status").textContent(), /오류: 선택지 하나를 고르세요/);
-  await page.waitForTimeout(150);
-  assert.equal(state.posts.length, sent, "선택 없이 제출하면 보내지 않음");
 
   state.plan.push({ body: { code: "TRANSFER_RECORDED", card: cards.approval(false) } });
   await page.check("input[name=transfer][value=before-interrupt]");
   await page.click("form button[type=submit]");
   await page.waitForSelector(".decision");
   assert.equal(state.posts.at(-1).answer, "before-interrupt");
-  assert.match(await page.locator(".verdict").textContent(), /✗ 전이 문제 오답/);
   await settle(page);
+  const order = await page.evaluate(() => {
+    const band = document.querySelector(".result-band"); const decision = document.querySelector(".decision");
+    return { verdict: band?.textContent ?? "", above: !!band && band.getBoundingClientRect().bottom <= decision.getBoundingClientRect().top };
+  });
+  assert.match(order.verdict, /✗ 전이 문제 오답이에요/);
+  assert.match(order.verdict, /내가 고른 답: 중단되기 전, 같은 노드 안에 둡니다\./);
+  assert.ok(order.above, "판정 띠가 저장 결정보다 먼저 보임");
   assertRules(await page.evaluate(measure), "저장 결정");
 
   state.plan.push({ body: { code: "COACHING_READY", card: cards.transfer } });
@@ -201,9 +225,9 @@ test("a full practice keeps the rules, hides excerpts before prediction and grad
   state.plan.push({ body: { code: "TRANSFER_RECORDED", card: cards.approval(true) } });
   await page.check("input[name=transfer][value=after-approval]");
   await page.click("form button[type=submit]");
-  await page.waitForSelector(".verdict");
+  await page.waitForSelector(".result-band");
   assert.equal(state.posts.at(-1).answer, "after-approval");
-  assert.match(await page.locator(".verdict").textContent(), /✓ 전이 문제 정답/);
+  assert.match(await page.locator(".result-band").textContent(), /✓ 전이 문제 정답이에요/);
 
   state.plan.push({ body: { code: "EXPORTED", card: cards.exported } });
   await page.click("[data-decision=approve]");
@@ -213,14 +237,23 @@ test("a full practice keeps the rules, hides excerpts before prediction and grad
   await page.close();
 });
 
-test("on a phone the transfer question, choices and submit fit the first screen", async (t) => {
+test("on a phone the feedback, the transfer question and the decision keep their action on the first screen", async (t) => {
   if (skip) return t.skip("Chrome not found");
   const { page, state } = await open({ width: 390, height: 844 });
   state.plan.push({ body: { code: "COACHING_READY", card: cards.transfer } });
   await page.goto(origin);
-  await page.waitForSelector("input[name=transfer]");
+  await page.waitForSelector(".compare");
   await settle(page);
+  assertRules(await page.evaluate(measure), "모바일 예측 피드백");
+  await page.click("button:has-text('전이 문제 풀기')");
+  await page.waitForSelector("input[name=transfer]");
   assertRules(await page.evaluate(measure), "모바일 전이 문제");
+  state.plan.push({ body: { code: "TRANSFER_RECORDED", card: cards.approval(false) } });
+  await page.check("input[name=transfer][value=before-interrupt]");
+  await page.click("form button[type=submit]");
+  await page.waitForSelector(".decision");
+  await settle(page);
+  assertRules(await page.evaluate(measure), "모바일 저장 결정");
   await page.close();
 });
 
@@ -240,7 +273,7 @@ test("a failed send keeps the answer and the retry reuses the same command ID", 
   const first = state.posts.at(-1).commandId;
   state.plan.push({ body: { code: "PREDICTION_RECORDED", card: cards.transfer } });
   await page.click("form button[type=submit]");
-  await page.waitForSelector("input[name=transfer]");
+  await page.waitForSelector(".compare");
   assert.equal(state.posts.at(-1).commandId, first);
   await page.close();
 });
