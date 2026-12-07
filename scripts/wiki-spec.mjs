@@ -88,7 +88,9 @@ function preparePush(before, after, repository, directory) {
     }
     pulls.push({ number, commit, paths: pullFiles(repository, number, commit) });
   }
-  for (const { number, commit, paths } of pulls) generate(commit, number, directory, paths);
+  for (const { number, commit, paths } of pulls) {
+    generate(commit, number, directory, { repository, pullPaths: paths });
+  }
 }
 
 function reviewScope(path) {
@@ -110,16 +112,19 @@ function revision(sha, path) {
   return createHash("sha256").update(git("cat-file", "blob", match[1])).digest("hex");
 }
 
-function draftMarkdown(number, merge, base, changes) {
+function draftMarkdown({ number, merge, base, changes, repository }) {
   const practice = changes.filter(({ scope }) => scope === "practice");
   const manual = changes.filter(({ scope }) => scope === "manual");
+  const repositoryUrl = repository && `https://github.com/${repository}`;
+  const codePull = repositoryUrl ? `[#${number} 변경 파일](${repositoryUrl}/pull/${number}/files)` : `#${number}`;
+  const mergeRevision = repositoryUrl ? `[\`${merge}\`](${repositoryUrl}/commit/${merge})` : `\`${merge}\``;
   const lines = [
     "# 위키 변경 스펙 검토 초안",
     "",
     "- 상태: 사람 검토 대기",
-    `- 코드 PR: #${number}`,
+    `- 코드 PR: ${codePull}`,
     base ? `- 기준 커밋: \`${base}\`` : "- 변경 범위: GitHub PR 전체 변경 파일",
-    `- 병합 커밋: \`${merge}\``,
+    `- 병합 커밋: ${mergeRevision}`,
     "",
     "## 변경 경로",
     "",
@@ -150,7 +155,7 @@ function draftMarkdown(number, merge, base, changes) {
   return lines.join("\n");
 }
 
-function generate(merge, number, directory, pullPaths) {
+function generate(merge, number, directory, { repository, pullPaths } = {}) {
   if (!shaPattern.test(merge ?? "") || !numberPattern.test(number ?? "") || !directory) {
     throw new Error("사용법: node scripts/wiki-spec.mjs <병합 커밋 SHA> <PR 번호> <출력 폴더>");
   }
@@ -164,7 +169,7 @@ function generate(merge, number, directory, pullPaths) {
 
   mkdirSync(directory, { recursive: true });
   const draft = resolve(directory, `pr-${number}-${merge}.md`);
-  const markdown = draftMarkdown(number, merge, base, changes);
+  const markdown = draftMarkdown({ number, merge, base, changes, repository });
   try {
     writeFileSync(draft, markdown, { flag: "wx" });
   } catch (error) {

@@ -93,6 +93,11 @@ test("한 푸시의 여러 PR과 리베이스 앞부분의 파일을 모두 기�
   const firstDraft = `pr-17-${firstMerge}.md`;
   const secondDraft = `pr-18-${secondMerge}.md`;
   assert.deepEqual(readdirSync(output).sort(), [firstDraft, secondDraft].sort());
+  for (const [number, sha, draft] of [[17, firstMerge, firstDraft], [18, secondMerge, secondDraft]]) {
+    const content = readFileSync(join(output, draft), "utf8");
+    assert.ok(content.includes(`](https://github.com/${repository}/pull/${number}/files)`), "원본 PR의 변경 파일 링크");
+    assert.ok(content.includes(`](https://github.com/${repository}/commit/${sha})`), "정확한 병합 커밋 링크");
+  }
   const markdown = readFileSync(join(output, secondDraft), "utf8");
   assert.match(markdown, /## 변경 경로\n\n- .*apps\/backend\/src\/http\.ts/);
   assert.ok(markdown.includes(createHash("sha256").update("export const api = 2;\n").digest("hex")));
@@ -133,6 +138,8 @@ test("병합된 코드 변경을 첫 부모와 대조하고 같은 입력으로 
   const markdown = readFileSync(artifact, "utf8");
   assert.ok(markdown.includes(baseline));
   assert.ok(markdown.includes(merged));
+  assert.ok(markdown.includes("- 코드 PR: #17"));
+  assert.ok(!markdown.includes("https://github.com/"));
   assert.ok(markdown.includes(domainSource));
   assert.ok(markdown.includes(createHash("sha256").update(after).digest("hex")));
   assert.ok(markdown.includes("사람 검토"));
