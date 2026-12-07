@@ -53,6 +53,17 @@ let loaded = false;
 let retryKey: string | undefined;
 /** Typed answers and quiz picks survive re-renders and failed requests. */
 const drafts = new Map<string, string>();
+
+/** The learner's prediction survives a reload in this tab, so the recap can still compare it with the real log. */
+const predictionStore = {
+  key: (draftId: string) => `coach-prediction:${draftId}`,
+  save(draftId: string, text: string) {
+    try { sessionStorage.setItem(this.key(draftId), text); } catch { /* storage may be unavailable; the comparison is optional */ }
+  },
+  load(draftId: string) {
+    try { return sessionStorage.getItem(this.key(draftId)) ?? undefined; } catch { return undefined; }
+  },
+};
 const quizPicks = new Map<string, string>();
 /** The same request content keeps the same id until it succeeds, so a retry is a replay, not a second write. */
 const pendingIds = new Map<string, string>();
@@ -237,15 +248,16 @@ function login(container: HTMLElement) {
 }
 
 function quiz(container: HTMLElement) {
-  container.append(heading("연습 시작하기", "문항을 고르고 재개했을 때 무엇이 다시 실행되는지 답하세요."));
+  container.append(heading("1단계 · 문항 풀기", "문항을 고르고, 재개했을 때 무엇이 다시 실행되는지 답하세요."));
   const form = element("form");
   form.append(
     choices("exercise", "풀 문항", [["q-before", "1. 중단 직전 로그가 재개될 때"], ["q-resume", "2. 이전 노드와 중단 노드의 재실행"]]),
+    // No preset: a preselected answer would hand the learner the correct option.
     choices("answer", "내 답변", [
       ["correct", "중단한 노드의 시작부터 다시 실행한다"],
       ["wrong", "중단 직전까지 실행한 줄은 다시 실행하지 않는다"],
       ["other", "완료된 노드를 포함해 그래프 전체가 다시 실행한다"],
-    ]),
+    ], false, null),
     choices("preference", "해설 보기 방식", [["trace", "실행 로그 먼저"], ["actions", "동작 흐름 먼저"]], true),
     actionRow(button("답변 기록 제출", "primary", "submit", "attempt")),
   );
@@ -255,12 +267,18 @@ function quiz(container: HTMLElement) {
   }
   form.addEventListener("change", (event) => {
     if (event.target instanceof HTMLInputElement) quizPicks.set(event.target.name, event.target.value);
+    if (feedback.dataset.tone === "error") notify("");
   });
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     if (busy) return;
     const exerciseId = chosen(form, "exercise");
     const answerOption = chosen(form, "answer");
+    if (!answerOption) {
+      notify("내 답변을 하나 고르세요.", true);
+      form.querySelector<HTMLInputElement>("input[name=answer]")?.focus();
+      return;
+    }
     const preference = chosen(form, "preference") === "actions" ? "actions" : "trace";
     const submit = form.querySelector<HTMLButtonElement>("button[type=submit]");
     void request("/api/attempts", {
@@ -280,9 +298,22 @@ function recap(current: CardView) {
     verdict.dataset.correct = String(current.transferCorrect);
     box.append(verdict);
   }
-  box.append(element("p", current.question));
-  if (current.explanation) box.append(element("p", current.explanation));
-  if (current.expectedTrace?.length) box.append(trace(current.expectedTrace));
+  box.append(element("p", current.question, "asked"));
+  // Learning happens in the comparison: the learner's own prediction next to the real log.
+  const mine = (drafts.get(`${current.draftId}:prediction`) ?? predictionStore.load(current.draftId))?.trim();
+  if (current.expectedTrace?.length) {
+    const compare = element("div", undefined, "compare");
+    if (mine) {
+      const own = element("div", undefined, "mine");
+      own.append(element("h4", "내 예측"), element("p", mine, "typed"));
+      compare.append(own);
+    }
+    const real = element("div", undefined, "actual");
+    real.append(element("h4", "실제 로그 순서"), trace(current.expectedTrace));
+    compare.append(real);
+    box.append(compare);
+  }
+  if (current.explanation) box.append(element("p", current.explanation, "why"));
   return box;
 }
 
@@ -315,7 +346,7 @@ function evidence(current: CardView) {
   let excerpts = 0;
   for (const source of current.evidence) {
     const item = element("li");
-    item.append(element("span", `${source.heading} (${source.revision.slice(0, 12)})`, "source"));
+    item.append(element("span", source.heading, "source"), element("span", ` · 리비전 ${source.revision.slice(0, 8)}`, "rev"));
     if (reveal && source.excerpt) {
       item.append(element("blockquote", source.excerpt, "excerpt"));
       excerpts += 1;
@@ -361,7 +392,11 @@ function answerForm(question: string, prediction: boolean, draftKey: string, sen
   input.required = true;
   input.maxLength = 2000;
   input.value = drafts.get(draftKey) ?? "";
-  input.addEventListener("input", () => drafts.set(draftKey, input.value));
+  if (prediction) input.placeholder = "로그 이름을 찍히는 순서대로 → 로 이어 적으세요.";
+  input.addEventListener("input", () => {
+    drafts.set(draftKey, input.value);
+    if (prediction) predictionStore.save(draftKey.slice(0, draftKey.lastIndexOf(":")), input.value);
+  });
   const submit = button(prediction ? "예측 제출" : "답변 제출", "primary", "submit", prediction ? "predict" : "transfer");
   form.append(field(question, input, "question"), actionRow(submit));
   form.addEventListener("submit", (event) => {
@@ -476,6 +511,22 @@ function placeFeedback() {
   else activity?.after(feedback);
 }
 
+/** Text written as `name` in drafts becomes inline code; built from text nodes only, never parsed as HTML. */
+function inlineCode(scope: HTMLElement) {
+  for (const target of scope.querySelectorAll<HTMLElement>(".question, .asked, .why")) {
+    if (target.children.length > 0 || !target.textContent?.includes("`")) continue;
+    // Only matched pairs become code; an unpaired backtick and an empty pair stay as plain text.
+    const nodes: Node[] = [];
+    let rest = target.textContent;
+    for (let match = /`([^`]+)`/.exec(rest); match; match = /`([^`]+)`/.exec(rest)) {
+      nodes.push(document.createTextNode(rest.slice(0, match.index)), element("code", match[1]));
+      rest = rest.slice(match.index + match[0].length);
+    }
+    if (nodes.length === 0) continue;
+    target.replaceChildren(...nodes, document.createTextNode(rest));
+  }
+}
+
 function render() {
   if (!activity) return;
   activity.after(feedback);
@@ -486,6 +537,7 @@ function render() {
   else if (needsSession) login(activity);
   else if (card) practice(activity, card);
   else quiz(activity);
+  inlineCode(activity);
   placeFeedback();
 }
 
