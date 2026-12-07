@@ -76,6 +76,10 @@ jobs:
             if [[ "$existing" != 0 ]]; then
               continue
             fi
+            title_file="${draft%.md}.title"
+            body_file="${draft%.md}.body"
+            [[ -s "$title_file" && -s "$body_file" ]]
+            pr_title="$(cat "$title_file")"
             if ! branch_sha="$(gh api "$repository/git/ref/heads/$branch" --jq '.object.sha')"; then
               gh api --method POST "$repository/git/refs" \
                 -f "ref=refs/heads/$branch" -f "sha=$merge_sha" --silent
@@ -96,23 +100,6 @@ jobs:
               blob="$(gh api --method GET "$repository/contents/$file" -f "ref=$branch" --jq .sha)"
               [[ "$blob" == "$(git hash-object "$draft")" ]]
             fi
-            repository_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-            printf -v pr_body '%s\n' \
-              '## 변경 요약' \
-              '' \
-              '병합된 코드 변경을 바탕으로 위키 정책 검토 초안을 추가합니다.' \
-              '' \
-              '## 원본 코드와 파일 근거' \
-              '' \
-              "- [원본 코드 PR #$number 변경 파일]($repository_url/pull/$number/files)" \
-              "- [병합 커밋]($repository_url/commit/$merge_sha)" \
-              "- 스펙 초안: \`$file\`" \
-              '' \
-              '## 사람 검토 요청' \
-              '' \
-              '- [ ] 실제 동작 차이와 테스트 근거를 초안에 기록합니다.' \
-              '- [ ] 현재 정책에 반영할 내용이나 수정할 필요가 없는 이유를 기록합니다.'
             gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" --draft \
-              --title "docs: 코드 PR #$number 위키 스펙 검토" \
-              --body "$pr_body"
+              --title "$pr_title" --body-file "$body_file"
           done
