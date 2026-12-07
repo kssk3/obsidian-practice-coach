@@ -1,0 +1,449 @@
+import type { Attempt, CardView, Command, Result } from "../../../packages/contracts/src/index.js";
+
+const activity = document.getElementById("activity");
+const status = document.getElementById("status");
+const refreshButton = document.getElementById("refresh");
+const stepList = document.getElementById("steps");
+if (!(activity instanceof HTMLElement) || !(status instanceof HTMLElement)
+  || !(refreshButton instanceof HTMLButtonElement) || !(stepList instanceof HTMLOListElement)) {
+  throw new Error("Coach screen is incomplete");
+}
+
+const refresh = refreshButton;
+const steps = stepList;
+const feedback = status;
+
+const messages: Record<string, string> = {
+  "NO_PRACTICE": "아직 제안된 연습이 없습니다.",
+  "ATTEMPT_RECORDED": "답변을 기록했습니다.",
+  "COACHING_READY": "새 연습을 준비했습니다.",
+  "COACHING_PENDING": "연습 문제가 준비 중입니다.",
+  "COACHING_CANCELLED": "연습 대상이 변경되었습니다.",
+  "COACHING_INTERRUPTED": "연습 문제 준비가 중단되었습니다.",
+  "EVIDENCE_UNAVAILABLE": "연습을 제안할 학습 근거가 부족합니다.",
+  "PREDICTION_RECORDED": "예측을 기록했습니다. 해설을 확인하세요.",
+  "TRANSFER_RECORDED": "전이 문제 답변을 기록했습니다.",
+  "EXPORTED": "카드를 저장했습니다.",
+  "REJECTED": "카드 저장을 거절했습니다.",
+  "EXPORT_PENDING": "카드 저장을 다시 시도할 수 있습니다.",
+  "EXPORT_CONFLICT": "같은 이름의 다른 카드가 있습니다. 기존 파일을 확인하세요.",
+  "STALE_COMMAND": "실습 단계가 바뀌었습니다.",
+  "ATTEMPT_CONFLICT": "이미 기록된 답변과 내용이 다릅니다.",
+  "COMMAND_CONFLICT": "이미 기록된 요청과 내용이 다릅니다.",
+  "OK": "실습 상태를 불러왔습니다.",
+  "forbidden": "로컬 쓰기 키를 입력해 연결하세요.",
+  "invalid_request": "입력 형식을 확인하세요.",
+};
+/** One numbered step per phase so the learner sees where the current screen sits in the flow. */
+const STEP_NAMES = ["문항 풀기", "예측", "전이 문제", "저장 결정", "완료"] as const;
+const STEP_OF_PHASE: Record<CardView["phase"], number> = {
+  prediction: 1, transfer: 2, approval: 3, export_pending: 3, exported: 4, rejected: 4,
+};
+const HEADING_OF_PHASE: Record<CardView["phase"], string> = {
+  prediction: "실행 순서 예측", transfer: "전이 문제", approval: "카드 저장 결정",
+  export_pending: "카드 저장 재시도", exported: "카드 저장 완료", rejected: "저장하지 않고 마침",
+};
+
+let card: CardView | undefined;
+let sequence = 0;
+let busy = false;
+let needsSession = true;
+let loaded = false;
+/** Key of the action whose request failed; its button offers the retry in the same place. */
+let retryKey: string | undefined;
+/** Typed answers and quiz picks survive re-renders and failed requests. */
+const drafts = new Map<string, string>();
+const quizPicks = new Map<string, string>();
+/** The same request content keeps the same id until it succeeds, so a retry is a replay, not a second write. */
+const pendingIds = new Map<string, string>();
+
+function stableId(key: string) {
+  let id = pendingIds.get(key);
+  if (id === undefined) {
+    id = crypto.randomUUID();
+    pendingIds.set(key, id);
+  }
+  return id;
+}
+
+/** What the clicked button says while its request runs, and the key that marks it for retry. */
+interface Trigger { button: HTMLButtonElement; key: string; pending: string }
+
+function element<K extends keyof HTMLElementTagNameMap>(tag: K, value?: string, className?: string) {
+  const node = document.createElement(tag);
+  if (value !== undefined) node.textContent = value;
+  if (className !== undefined) node.className = className;
+  return node;
+}
+
+function button(label: string, style: "primary" | "secondary" | "neutral", type: "submit" | "button" = "button", key?: string) {
+  const node = element("button", key !== undefined && key === retryKey ? `다시 시도 · ${label}` : label, style);
+  if (key !== undefined) node.dataset.key = key;
+  node.type = type;
+  node.disabled = busy;
+  return node;
+}
+
+function actionRow(...buttons: HTMLButtonElement[]) {
+  const row = element("div", undefined, "actions");
+  row.append(...buttons);
+  return row;
+}
+
+function field(label: string, input: HTMLTextAreaElement | HTMLInputElement, className?: string) {
+  const group = element("div", undefined, "input-group");
+  const text = element("label", label, className);
+  text.htmlFor = input.id;
+  group.append(text, input);
+  return group;
+}
+
+/** Visible radio choices: answer options a learner compares must not hide inside a dropdown. */
+function choices(name: string, legend: string, pairs: readonly (readonly [string, string])[], inline = false) {
+  const group = element("fieldset");
+  group.append(element("legend", legend));
+  const list = inline ? element("div", undefined, "inline") : group;
+  pairs.forEach(([value, label], index) => {
+    const choice = element("label", undefined, "choice");
+    const input = element("input");
+    input.type = "radio";
+    input.name = name;
+    input.value = value;
+    input.checked = index === 0;
+    choice.append(input, element("span", label));
+    list.append(choice);
+  });
+  if (inline) group.append(list);
+  return group;
+}
+
+function chosen(form: HTMLFormElement, name: string) {
+  const value = new FormData(form).get(name);
+  return typeof value === "string" ? value : "";
+}
+
+function heading(title: string, question?: string) {
+  const head = element("div", undefined, "head");
+  head.append(element("h2", title));
+  if (question !== undefined) head.append(element("p", question, "question"));
+  return head;
+}
+
+/** Errors carry the word "오류" as well as the colour. */
+function notify(message: string, error = false) {
+  feedback.textContent = error && message ? `오류: ${message}` : message;
+  if (error) feedback.dataset.tone = "error";
+  else delete feedback.dataset.tone;
+}
+
+/** Done steps show ✓, the current one a filled mark and aria-current: never colour alone. */
+function renderSteps(current: number | undefined) {
+  steps.replaceChildren();
+  steps.hidden = current === undefined;
+  if (current === undefined) return;
+  steps.style.setProperty("--progress", String(current / (STEP_NAMES.length - 1)));
+  STEP_NAMES.forEach((name, index) => {
+    const item = element("li");
+    const done = index < current;
+    item.dataset.state = done ? "done" : index === current ? "current" : "todo";
+    if (index === current) item.setAttribute("aria-current", "step");
+    item.append(element("span", done ? "✓" : String(index + 1), "mark"), element("span", name));
+    if (done) item.append(element("span", " (완료)", "sr-only"));
+    steps.append(item);
+  });
+}
+
+function showPending(trigger: Trigger) {
+  const spinner = element("span", undefined, "spinner");
+  spinner.setAttribute("aria-hidden", "true");
+  trigger.button.replaceChildren(spinner, document.createTextNode(trigger.pending));
+  trigger.button.dataset.loading = "true";
+}
+
+async function request(
+  path: string, payload?: Attempt | Command | Pick<Command, "draftId" | "revision">, writeKey?: string, trigger?: Trigger,
+) {
+  const current = ++sequence;
+  busy = true;
+  refresh.disabled = true;
+  for (const node of activity?.querySelectorAll("button") ?? []) node.disabled = true;
+  if (trigger) showPending(trigger);
+  notify(trigger?.pending ?? "불러오는 중입니다.");
+  try {
+    const init: RequestInit = { redirect: "error" };
+    if (writeKey !== undefined) {
+      init.method = "POST";
+      init.headers = { authorization: `Bearer ${writeKey}` };
+    } else if (payload !== undefined) {
+      init.method = "POST";
+      init.headers = { "content-type": "application/json" };
+      init.body = JSON.stringify(payload);
+    }
+    const response = await fetch(path, init);
+    if (current !== sequence) return;
+    if (writeKey !== undefined && response.ok) {
+      await request("/api/practice");
+      return;
+    }
+    if (response.status === 403) {
+      needsSession = true;
+      card = undefined;
+    } else if (response.ok) {
+      needsSession = false;
+    }
+    const result = await response.json() as Result;
+    if (current !== sequence) return;
+    if (result.card) card = result.card;
+    else if (response.ok && payload === undefined) card = undefined;
+    const serverFailed = response.status >= 500;
+    if (trigger && response.ok) pendingIds.clear();
+    retryKey = trigger && serverFailed ? trigger.key : undefined;
+    const message = messages[result.code] ?? (response.ok ? "요청을 처리했습니다." : "요청을 처리하지 못했습니다.");
+    notify(serverFailed && trigger ? `${message} 입력은 그대로 있어요. 같은 버튼으로 다시 시도하세요.` : message, !response.ok);
+  } catch {
+    if (current === sequence) {
+      retryKey = trigger?.key;
+      notify(trigger ? "로컬 서버에 연결할 수 없습니다. 입력은 그대로 있어요. 같은 버튼으로 다시 시도하세요."
+        : "로컬 서버에 연결할 수 없습니다.", true);
+    }
+  } finally {
+    if (current === sequence) {
+      loaded = true;
+      busy = false;
+      refresh.disabled = false;
+      render();
+    }
+  }
+}
+
+function login(container: HTMLElement) {
+  container.append(heading("로컬 코치 연결", "서버를 시작할 때 지정한 로컬 쓰기 키를 입력하세요."));
+  const form = element("form");
+  const key = element("input");
+  key.id = "write-key";
+  key.type = "password";
+  key.autocomplete = "off";
+  key.required = true;
+  key.maxLength = 1024;
+  form.append(field("로컬 쓰기 키", key), actionRow(button("연결", "primary", "submit")));
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (busy) return;
+    const value = key.value;
+    key.value = "";
+    if (value) void request("/api/session", undefined, value);
+  });
+  container.append(form);
+}
+
+function quiz(container: HTMLElement) {
+  container.append(heading("연습 시작하기", "문항을 고르고 재개했을 때 무엇이 다시 실행되는지 답하세요."));
+  const form = element("form");
+  form.append(
+    choices("exercise", "풀 문항", [["q-before", "1. 중단 직전 로그가 재개될 때"], ["q-resume", "2. 이전 노드와 중단 노드의 재실행"]]),
+    choices("answer", "내 답변", [
+      ["correct", "중단한 노드의 시작부터 다시 실행한다"],
+      ["wrong", "중단 직전까지 실행한 줄은 다시 실행하지 않는다"],
+      ["other", "완료된 노드를 포함해 그래프 전체가 다시 실행한다"],
+    ]),
+    choices("preference", "해설 보기 방식", [["trace", "실행 로그 먼저"], ["actions", "동작 흐름 먼저"]], true),
+    actionRow(button("답변 기록 제출", "primary", "submit", "attempt")),
+  );
+  for (const [name, value] of quizPicks) {
+    const input = form.querySelector<HTMLInputElement>(`input[name="${name}"][value="${value}"]`);
+    if (input) input.checked = true;
+  }
+  form.addEventListener("change", (event) => {
+    if (event.target instanceof HTMLInputElement) quizPicks.set(event.target.name, event.target.value);
+  });
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (busy) return;
+    const exerciseId = chosen(form, "exercise");
+    const answerOption = chosen(form, "answer");
+    const preference = chosen(form, "preference") === "actions" ? "actions" : "trace";
+    const submit = form.querySelector<HTMLButtonElement>("button[type=submit]");
+    void request("/api/attempts", {
+      attemptId: stableId(`attempt:${exerciseId}:${answerOption}:${preference}`), exerciseId, quizRevision: "v1", answerOption, preference,
+    }, undefined, submit ? { button: submit, key: "attempt", pending: "답변을 기록하는 중…" } : undefined);
+  });
+  container.append(form, element("p", "서로 다른 문항에서 같은 오개념이 반복되면 예측 문제를 한 건 제안합니다.", "evidence"));
+}
+
+/** Earlier question, explanation and trace on a quiet background: context, not the current focus. */
+function recap(current: CardView) {
+  const box = element("section", undefined, "recap");
+  box.setAttribute("aria-label", "앞 단계 해설");
+  box.append(element("h3", "앞 문제와 해설"));
+  if (current.transferCorrect !== undefined) {
+    const verdict = element("p", current.transferCorrect ? "✓ 전이 문제 정답" : "✗ 전이 문제 오답", "verdict");
+    verdict.dataset.correct = String(current.transferCorrect);
+    box.append(verdict);
+  }
+  box.append(element("p", current.question));
+  if (current.explanation) box.append(element("p", current.explanation));
+  if (current.expectedTrace?.length) box.append(trace(current.expectedTrace));
+  return box;
+}
+
+/** The execution order as a track of nodes; pause, resume and re-run carry a symbol as well as a tint. */
+function trace(nodes: readonly string[]) {
+  const list = element("ol", undefined, "trace");
+  list.setAttribute("aria-label", "실행 순서");
+  const seen = new Set<string>();
+  for (const node of nodes) {
+    // A step that already ran and runs again is the re-execution every exercise is about.
+    const kind = /interrupt|중단/iu.test(node) ? "pause" : /재개|resume/iu.test(node) ? "resume"
+      : seen.has(node) || /처음부터|다시/u.test(node) ? "rerun" : "run";
+    seen.add(node);
+    const symbol = { pause: "⏸ ", resume: "▶ ", rerun: "↻ ", run: "" }[kind];
+    const item = element("li", `${symbol}${node}`);
+    item.dataset.kind = kind;
+    if (kind === "rerun") item.append(element("span", " (다시 실행)", "sr-only"));
+    list.append(item);
+  }
+  return list;
+}
+
+/** Evidence opens in place, so the question, the step and the typed answer stay where they are. */
+function evidence(current: CardView) {
+  if (current.evidence.length === 0) return undefined;
+  const box = element("details", undefined, "evidence");
+  const list = element("ul");
+  for (const source of current.evidence) list.append(element("li", `${source.heading} (${source.revision})`));
+  box.append(element("summary", `이 문제의 근거 노트 ${current.evidence.length}개`), list);
+  return box;
+}
+
+/** The question itself labels the answer box, so question and answer sit 8px apart. */
+function answerForm(question: string, prediction: boolean, draftKey: string, send: (answer: string, submit: HTMLButtonElement) => void) {
+  const form = element("form");
+  const input = element("textarea");
+  input.id = "response";
+  input.required = true;
+  input.maxLength = 2000;
+  input.value = drafts.get(draftKey) ?? "";
+  input.addEventListener("input", () => drafts.set(draftKey, input.value));
+  const submit = button(prediction ? "예측 제출" : "답변 제출", "primary", "submit", prediction ? "predict" : "transfer");
+  form.append(field(question, input, "question"), actionRow(submit));
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const answer = input.value.trim();
+    if (!answer) {
+      input.setCustomValidity("답변을 입력하세요.");
+      input.reportValidity();
+      return;
+    }
+    send(answer, submit);
+  });
+  input.addEventListener("input", () => input.setCustomValidity(""));
+  return form;
+}
+
+/** Save or skip: an equal-weight pair, each with its consequence, so neither answer is nudged. */
+function decision(command: (action: "approve" | "reject", choice: HTMLButtonElement) => void) {
+  const group = element("div", undefined, "decision");
+  group.setAttribute("role", "group");
+  group.setAttribute("aria-label", "카드 저장 결정");
+  const option = (action: "approve" | "reject", label: string, hint: string) => {
+    const box = element("div", undefined, "option");
+    const choice = button(label, "neutral", "button", action);
+    choice.dataset.decision = action;
+    choice.addEventListener("click", () => command(action, choice));
+    box.append(choice, element("p", hint, "hint"));
+    return box;
+  };
+  group.append(
+    option("approve", "카드 저장", "볼트에 Markdown 카드 1개를 만듭니다."),
+    option("reject", "저장하지 않기", "카드를 만들지 않고 이번 연습을 마칩니다."),
+  );
+  return group;
+}
+
+function practice(container: HTMLElement, current: CardView) {
+  const pendingText: Record<Command["action"], string> = {
+    predict: "예측을 보내는 중…", transfer: "답변을 보내는 중…", approve: "카드 저장 중…", reject: "마무리하는 중…",
+  };
+  const command = (action: Command["action"], source: HTMLButtonElement, answer?: string) => {
+    if (busy) return;
+    const next: Command = {
+      commandId: stableId(`${current.draftId}:${current.revision}:${action}:${answer ?? ""}`),
+      draftId: current.draftId, revision: current.revision, action,
+      ...(answer === undefined ? {} : { answer }),
+    };
+    void request("/api/commands", next, undefined, { button: source, key: action, pending: pendingText[action] });
+  };
+  const draftKey = `${current.draftId}:${current.phase}`;
+  const title = `${STEP_OF_PHASE[current.phase] + 1}단계 · ${HEADING_OF_PHASE[current.phase]}`;
+
+  if (current.phase === "prediction") {
+    container.append(heading(title), answerForm(current.question, true, draftKey, (answer, submit) => command("predict", submit, answer)));
+    const sources = evidence(current);
+    if (sources) container.append(sources);
+    return;
+  }
+  if (current.phase === "transfer") {
+    container.append(
+      heading(title),
+      answerForm(current.transferQuestion ?? "앞 해설을 다른 상황에 적용해 답하세요.", false, draftKey,
+        (answer, submit) => command("transfer", submit, answer)),
+      recap(current),
+    );
+    return;
+  }
+  if (current.phase === "approval") {
+    container.append(heading(title, "이 연습을 Markdown 카드로 저장할까요?"), decision((action, choice) => command(action, choice)), recap(current));
+    return;
+  }
+
+  const outcome = current.phase === "exported" ? `카드가 저장되었습니다 · ${current.filename ?? "Markdown"}`
+    : current.phase === "rejected" ? "카드를 저장하지 않았습니다." : "카드 저장이 아직 완료되지 않았습니다.";
+  container.append(heading(title, outcome));
+  const next = current.phase === "export_pending"
+    ? button("같은 승인으로 다시 저장", "primary", "button", "retry-export") : button("다른 문항 풀기", "primary");
+  next.addEventListener("click", () => {
+    if (busy) return;
+    if (current.phase === "export_pending") {
+      void request("/api/retry-export", { draftId: current.draftId, revision: current.revision }, undefined,
+        { button: next, key: "retry-export", pending: "카드 저장 중…" });
+    } else { card = undefined; render(); }
+  });
+  const row = actionRow(next);
+  row.classList.add("block");
+  container.append(row);
+}
+
+/** First load: placeholders shaped like the lesson sheet, so the layout does not jump when it arrives. */
+function skeleton(container: HTMLElement) {
+  const box = element("div", undefined, "skeleton");
+  for (const shape of ["eyebrow", "title", "title short", "row", "row", "row", "action"]) {
+    const bar = element("span", undefined, `bone ${shape}`);
+    bar.setAttribute("aria-hidden", "true");
+    box.append(bar);
+  }
+  container.append(box);
+}
+
+/** Feedback sits right under the control that caused it, inside the same box. */
+function placeFeedback() {
+  const anchor = activity?.querySelector("form, .decision, .actions");
+  if (anchor) anchor.after(feedback);
+  else activity?.after(feedback);
+}
+
+function render() {
+  if (!activity) return;
+  activity.after(feedback);
+  activity.replaceChildren();
+  activity.setAttribute("aria-busy", String(!loaded));
+  renderSteps(!loaded || needsSession ? undefined : card ? STEP_OF_PHASE[card.phase] : 0);
+  if (!loaded) skeleton(activity);
+  else if (needsSession) login(activity);
+  else if (card) practice(activity, card);
+  else quiz(activity);
+  placeFeedback();
+}
+
+refresh.addEventListener("click", () => { void request("/api/practice"); });
+render();
+void request("/api/practice");

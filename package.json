@@ -1,0 +1,39 @@
+{
+  "name": "obsidian-practice-coach",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "tsc --project tsconfig.json",
+    "typecheck": "tsc --noEmit --project tsconfig.json",
+    "lint": "eslint . --max-warnings=0",
+    "test": "node --import tsx --test \"packages/**/*.test.ts\" \"apps/**/*.test.ts\"",
+    "check:boundaries": "node scripts/check-boundaries.mjs",
+    "wiki:lint": "node scripts/check-wiki.mjs",
+    "secrets:scan": "gitleaks dir --no-banner --redact=100 .",
+    "ci:local": "npm run typecheck && npm run lint && npm run check:boundaries && npm test && npm run build && npm run wiki:lint && npm run secrets:scan",
+    "start": "node dist/apps/backend/src/main.js",
+    "cli": "node dist/apps/cli/src/main.js",
+    "mcp": "node dist/apps/mcp-server/src/main.js"
+  },
+  "dependencies": {
+    "@langchain/langgraph": "1.7.7",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "fastify": "5.12.8",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "eslint": "10.16.0",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.74.0"
+  }
+}

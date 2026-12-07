@@ -1,0 +1,153 @@
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import Fastify from "fastify";
+import type { FastifyRequest } from "fastify";
+import { z } from "zod";
+import type { Attempt, Command, Result } from "../../../packages/contracts/src/index.js";
+
+interface CoachPort {
+  submit(attempt: Attempt): Result;
+  act(command: Command): Result;
+  retryExport(draftId: string, revision: number): Result;
+  status(draftId?: string): Result;
+}
+
+interface HttpOptions {
+  coach: CoachPort;
+  origin: string;
+  writeToken: string;
+  readToken: string;
+  assets: { html: string; stylesheet: string; script: string };
+}
+
+const id = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/);
+const attemptSchema = z.strictObject({
+  attemptId: id, exerciseId: id, quizRevision: id, answerOption: id,
+  preference: z.enum(["trace", "actions"]).optional(),
+});
+const commandFields = { commandId: id, draftId: id, revision: z.number().int().min(1) };
+const commandSchema = z.discriminatedUnion("action", [
+  z.strictObject({ ...commandFields, action: z.literal("predict"), answer: z.string().trim().min(1).max(2000) }),
+  z.strictObject({ ...commandFields, action: z.literal("transfer"), answer: z.string().trim().min(1).max(2000) }),
+  z.strictObject({ ...commandFields, action: z.literal("approve") }),
+  z.strictObject({ ...commandFields, action: z.literal("reject") }),
+]);
+const statusSchema = z.strictObject({ draftId: id.optional() });
+const retryExportSchema = z.strictObject({ draftId: id, revision: z.number().int().min(1) });
+const cookieName = "practice_coach_session";
+const publicAsset = { config: { publicAsset: true } };
+const csp = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; " +
+  "base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+
+export function createHttpApp(options: HttpOptions) {
+  const origin = new URL(options.origin);
+  if (origin.protocol !== "http:" || origin.hostname !== "127.0.0.1" || origin.origin !== options.origin) {
+    throw new Error("Coach requires a canonical loopback HTTP origin");
+  }
+  if (!options.writeToken || !options.readToken || options.writeToken === options.readToken) {
+    throw new Error("Read and write credentials must be nonempty and distinct");
+  }
+
+  const session = randomBytes(32).toString("hex");
+  const app = Fastify({ logger: false, bodyLimit: 8192 });
+  app.setErrorHandler((error, _request, reply) => {
+    const code = error instanceof Error && "statusCode" in error ? error.statusCode : undefined;
+    const status = code === 400 || code === 413 || code === 415 ? code : 500;
+    reply.code(status).send({ code: status === 500 ? "internal_error" : "invalid_request" });
+  });
+  app.addHook("onRequest", async (request, reply) => {
+    reply.headers({
+      "cache-control": "no-store", "content-security-policy": csp, "x-content-type-options": "nosniff",
+      "referrer-policy": "no-referrer",
+    });
+    if (request.headers.host !== origin.host ||
+      (request.headers.origin !== undefined && request.headers.origin !== origin.origin)) {
+      return reply.code(403).send({ code: "forbidden" });
+    }
+
+    const routeConfig = request.routeOptions.config ?? {};
+    if (request.method === "GET" && "publicAsset" in routeConfig && routeConfig.publicAsset === true) return;
+    const bearer = request.headers.authorization;
+    const writer = sameSecret(bearer, `Bearer ${options.writeToken}`);
+    if (request.method === "POST" && request.routeOptions.url === "/api/session") {
+      if (!writer || request.headers.origin !== origin.origin) return reply.code(403).send({ code: "forbidden" });
+      return;
+    }
+
+    const browserSession = request.headers.cookie?.split(";").some(
+      (cookie) => sameSecret(cookie.trim(), `${cookieName}=${session}`),
+    );
+    const canAccess = request.method === "GET"
+      ? writer || sameSecret(bearer, `Bearer ${options.readToken}`) || browserSession
+      : writer || (browserSession && request.headers.origin === origin.origin);
+    if (!canAccess) return reply.code(403).send({ code: "forbidden" });
+    if (request.method === "POST" &&
+      request.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
+      return reply.code(415).send({ code: "invalid_request" });
+    }
+  });
+
+  app.get("/", publicAsset, async (_request, reply) => reply.type("text/html; charset=utf-8").send(options.assets.html));
+  app.post("/api/session", async (_request, reply) => reply
+    .header("set-cookie", `${cookieName}=${session}; Path=/api; HttpOnly; SameSite=Strict`)
+    .send({ code: "SESSION_OPENED" }));
+  app.get("/coach.js", publicAsset, async (_request, reply) => reply.type("text/javascript; charset=utf-8").send(options.assets.script));
+  app.get("/coach.css", publicAsset, async (_request, reply) => reply.type("text/css; charset=utf-8").send(options.assets.stylesheet));
+
+  app.get("/api/practice", async (request, reply) => {
+    const query = statusSchema.safeParse(request.query);
+    if (!query.success) return reply.code(400).send({ code: "invalid_request" });
+    const result = options.coach.status(query.data.draftId);
+    return reply.code(resultStatus(result.code)).send(publicResult(result));
+  });
+  app.post("/api/attempts", async (request, reply) => {
+    const parsed = attemptSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ code: "invalid_request" });
+    const { preference, ...fields } = parsed.data;
+    const result = options.coach.submit(preference ? { ...fields, preference } : fields);
+    return reply.code(resultStatus(result.code)).send(publicResult(result));
+  });
+  app.post("/api/commands", async (request, reply) => {
+    const parsed = commandSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ code: "invalid_request" });
+    const result = options.coach.act(parsed.data);
+    return reply.code(resultStatus(result.code)).send(publicResult(result));
+  });
+  app.post("/api/retry-export", async (request, reply) => {
+    const parsed = retryExportSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ code: "invalid_request" });
+    const result = options.coach.retryExport(parsed.data.draftId, parsed.data.revision);
+    return reply.code(resultStatus(result.code)).send(publicResult(result));
+  });
+  return app;
+}
+
+function sameSecret(actual: FastifyRequest["headers"]["authorization"], expected: string) {
+  if (!actual) return false;
+  const supplied = Buffer.from(actual);
+  const target = Buffer.from(expected);
+  return supplied.length === target.length && timingSafeEqual(supplied, target);
+}
+
+function resultStatus(code: string): number {
+  if (code === "INVALID_ATTEMPT" || code === "INVALID_COMMAND") return 400;
+  if (code === "PRACTICE_NOT_FOUND") return 404;
+  if (code === "ATTEMPT_CONFLICT" || code === "COMMAND_CONFLICT" ||
+    code === "STALE_COMMAND" || code === "EXPORT_CONFLICT") return 409;
+  return 200;
+}
+
+function publicResult({ code, card }: Result): Result {
+  if (!card) return { code };
+  const { draftId, revision, phase, question } = card;
+  const evidence = card.evidence.map(({ citationId, heading, revision }) => ({ citationId, heading, revision }));
+  const safe = { draftId, revision, phase, question, evidence };
+  if (phase === "prediction") return { code, card: safe };
+  const { explanation, expectedTrace, transferQuestion, transferCorrect, filename } = card;
+  return {
+    code, card: {
+      ...safe, ...(explanation === undefined ? {} : { explanation }), ...(expectedTrace === undefined ? {} : { expectedTrace }),
+      ...(transferQuestion === undefined ? {} : { transferQuestion }), ...(transferCorrect === undefined ? {} : { transferCorrect }),
+      ...(phase === "exported" && filename !== undefined ? { filename } : {}),
+    },
+  };
+}

@@ -1,0 +1,5 @@
+# Project workflow
+
+Work in one runnable slice under a written contract. Establish expected outcomes, one intended RED check per behavior group, minimal GREEN and cleanup. Keep failing behavior evidence outside deployable artifacts. Run the applicable clean install, type check, lint, dependency boundaries, full tests, build, wiki lint and a redacted Gitleaks scan against the same candidate. Only report a hosted check if it ran for that candidate. Local artifacts and workspace hashes are acceptable identity until a Git base exists. Use the independent review gate for non-trivial changes and record review and disposition before delivery. A redacted source-tree scan is distinct from a commit-history scan. Publish only the requested artifacts or the user-authorized Git revision.
+
+Product decisions and provisional choices are summarized in the current work unit. Follow the [wiki change review](../wiki/SCHEMA.md#review-a-change) to record source versions, check affected knowledge pages, and promote verified behavior. Use local authored samples, a disposable vault and mocked provider interfaces for deterministic checks.

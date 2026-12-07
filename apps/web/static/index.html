@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Obsidian 연습 코치</title>
+  <link rel="stylesheet" href="/coach.css">
+  <script type="module" src="/coach.js"></script>
+</head>
+<body>
+  <main class="workspace">
+    <header class="top">
+      <div class="brand">
+        <span class="gem" aria-hidden="true"></span>
+        <div>
+          <h1>Obsidian 연습 코치</h1>
+          <p class="subtitle">LangGraph 중단·재개 실습 · 합성 자료</p>
+        </div>
+      </div>
+      <button id="refresh" class="secondary" type="button">상태 새로고침</button>
+    </header>
+    <ol id="steps" class="steps" aria-label="실습 단계"></ol>
+    <section class="lesson" aria-label="현재 연습">
+      <div id="activity"></div>
+      <p id="status" role="status" class="status"></p>
+    </section>
+  </main>
+</body>
+</html>

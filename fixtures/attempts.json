@@ -1,0 +1,16 @@
+[
+  {
+    "attemptId": "sample-a1",
+    "exerciseId": "q-before",
+    "quizRevision": "v1",
+    "answerOption": "wrong",
+    "preference": "trace"
+  },
+  {
+    "attemptId": "sample-a2",
+    "exerciseId": "q-resume",
+    "quizRevision": "v1",
+    "answerOption": "wrong",
+    "preference": "trace"
+  }
+]

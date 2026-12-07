@@ -1,0 +1,6 @@
+title = "Obsidian Practice Coach"
+[extend]
+useDefault = true
+[[allowlists]]
+description = "Generated dependencies and local state"
+paths = ['''(^|/)(node_modules|\.git|\.coach-data)/''']
