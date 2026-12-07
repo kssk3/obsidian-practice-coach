@@ -217,13 +217,19 @@ function advance(state: CoachState, card: Card, command: Command): Result {
       card.phase = "transfer";
       card.revision += 1;
       return { code: "PREDICTION_RECORDED", card: viewOf(card) };
-    case "transfer":
-      if (!command.answer?.trim()) return { code: "INVALID_COMMAND" };
-      card.transferCorrect = gradeTransfer(command.answer, card.draft.transferAnswer);
+    case "transfer": {
+      const answer = command.answer;
+      if (!answer?.trim()) return { code: "INVALID_COMMAND" };
+      const { transferOptions, transferAnswer } = card.draft;
+      if (transferOptions && !transferOptions.some(({ id }) => gradeTransfer(answer, id))) {
+        return { code: "INVALID_COMMAND" };
+      }
+      card.transferCorrect = gradeTransfer(answer, transferAnswer);
       if (card.transferCorrect) state.episodes = state.episodes.filter((entry) => entry.id !== card.episodeId);
       card.phase = "approval";
       card.revision += 1;
       return { code: "TRANSFER_RECORDED", card: viewOf(card) };
+    }
     case "approve":
       card.phase = "export_pending";
       card.exportCode = "EXPORT_PENDING";
@@ -246,6 +252,7 @@ function viewOf(card: Card): CardView {
     view.explanation = draft.explanation;
     view.expectedTrace = draft.expectedTrace;
     view.transferQuestion = draft.transferQuestion;
+    if (draft.transferOptions !== undefined) view.transferOptions = draft.transferOptions;
   }
   if (transferCorrect !== undefined) view.transferCorrect = transferCorrect;
   if (filename !== undefined) view.filename = filename;

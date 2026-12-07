@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { createCoach } from "../../../packages/hub/src/index.js";
-import { createExporter, draftFromSamples } from "../../../packages/workers/src/index.js";
+import { createExporter, draftFromSamples, resolveSampleExcerpt } from "../../../packages/workers/src/index.js";
 import { createHttpApp } from "./http.js";
 import { openStore } from "./sqlite.js";
 
@@ -27,7 +27,7 @@ async function main() {
   try {
     const coach = createCoach({ store: database.store, draft: draftFromSamples, exportCard: createExporter(output) });
     const app = createHttpApp({
-      origin: `http://127.0.0.1:${port}`, writeToken, readToken, coach, assets: { html, stylesheet, script },
+      origin: `http://127.0.0.1:${port}`, writeToken, readToken, coach, resolveExcerpt: resolveSampleExcerpt, assets: { html, stylesheet, script },
     });
     app.addHook("onClose", async () => database.close());
     await app.listen({ host: "127.0.0.1", port });

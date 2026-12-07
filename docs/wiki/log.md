@@ -73,11 +73,11 @@
 ## INS-007 · 답안 입력을 채점 방식에 맞추고 근거 공개
 
 - Work ID: COACH-TRANSFER
-- Status: proposed
+- Status: verified
 - Before: 전이 문제는 자유 답안을 받지만 서버는 고정 토큰과 비교합니다. 근거에는 제목과 리비전만 표시해 학습자가 원문 구절을 확인할 수 없습니다.
 - After: 고정형 예제에 한국어 선택지를 표시하고 선택한 답안 ID를 보냅니다. 예측 제출 후 인용 리비전에 연결된 짧은 합성 발췌를 보여 줍니다.
-- Evidence: [통합 QA와 변경 리뷰](raw/practice/qa-2026-12-07.md) (source PRACTICE-QA).
-- Limit: 구현·테스트·리뷰를 기다리는 제안입니다. [현재 정책](knowledge/practice.md)은 지금 동작을 설명합니다.
+- Evidence: [전이 문제 실서버 검증](raw/practice/transfer-options-2026-12-07.md) (source PRACTICE-OPTIONS), [발췌 공개와 버전 불일치 검증](raw/practice/evidence-release-2026-12-07.md) (source PRACTICE-EXCERPT).
+- Limit: 선택지와 발췌는 합성 예제에서 확인했습니다. 실제 개인 볼트·모델은 연결하지 않았습니다.
 
 <a id="pre-implementation-impact"></a>
 

@@ -8,3 +8,5 @@
 | LINE-WIKI | 2026-12-07 KST 기술 블로그 확인 | [LINE Plus의 코드 기반 도메인 지식 관리](https://techblog.lycorp.co.jp/ko/llm-wiki-code-driven-knowledge-ssot) |
 | PRACTICE-BASELINE | 2026-12-07 KST 로컬 소스 스냅샷 | [전이 문제 기준 스펙과 소스 해시](raw/practice/baseline-2026-12-07.md) |
 | PRACTICE-QA | 2026-12-07 KST 통합 브라우저 QA와 변경 리뷰 | [전이 문제 QA와 리뷰 기록](raw/practice/qa-2026-12-07.md) |
+| PRACTICE-OPTIONS | 2026-12-07 KST 작업 트리 검증 | [전이 문제 선택지 변경 근거](raw/practice/transfer-options-2026-12-07.md) |
+| PRACTICE-EXCERPT | 2026-12-07 KST 작업 트리 검증 | [예측 제출 뒤 발췌 공개 근거](raw/practice/evidence-release-2026-12-07.md) |

@@ -109,6 +109,28 @@ test("successful transfer clears eligibility and the same card remains eligible 
   assert.equal(coach.submit(attempt("a4", "q-resume")).code, "COACHING_READY");
 });
 
+test("a reopened draft without choices keeps legacy answer normalization", (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "practice-coach-legacy-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const filename = join(directory, "coach.sqlite");
+  const previous = setup(filename);
+  previous.coach.submit(attempt("old-1"));
+  const initial = card(previous.coach.submit(attempt("old-2", "q-resume")));
+  const predicted = card(previous.coach.act({
+    commandId: "predict", draftId: initial.draftId, revision: initial.revision, action: "predict", answer: "before",
+  }));
+  previous.close();
+
+  const current = setup(filename);
+  t.after(current.close);
+  assert.equal(card(current.coach.status(initial.draftId)).transferOptions, undefined);
+  const result = current.coach.act({
+    commandId: "cli", draftId: initial.draftId, revision: predicted.revision, action: "transfer", answer: " AFTER APPROVAL ",
+  });
+  assert.equal(card(result).transferCorrect, true);
+  assert.equal(card(result).phase, "approval");
+});
+
 test("same approval resumes an interrupted export after reopening the SQLite store", (t) => {
   const directory = mkdtempSync(join(tmpdir(), "practice-coach-recovery-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));

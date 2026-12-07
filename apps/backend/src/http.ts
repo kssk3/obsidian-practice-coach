@@ -2,7 +2,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import Fastify from "fastify";
 import type { FastifyRequest } from "fastify";
 import { z } from "zod";
-import type { Attempt, Command, Result } from "../../../packages/contracts/src/index.js";
+import type { Attempt, Command, Evidence, Result } from "../../../packages/contracts/src/index.js";
 
 interface CoachPort {
   submit(attempt: Attempt): Result;
@@ -11,8 +11,11 @@ interface CoachPort {
   status(draftId?: string): Result;
 }
 
+type ExcerptResolver = (citation: Pick<Evidence, "citationId" | "revision">) => string | undefined;
+
 interface HttpOptions {
   coach: CoachPort;
+  resolveExcerpt?: ExcerptResolver;
   origin: string;
   writeToken: string;
   readToken: string;
@@ -97,26 +100,26 @@ export function createHttpApp(options: HttpOptions) {
     const query = statusSchema.safeParse(request.query);
     if (!query.success) return reply.code(400).send({ code: "invalid_request" });
     const result = options.coach.status(query.data.draftId);
-    return reply.code(resultStatus(result.code)).send(publicResult(result));
+    return reply.code(resultStatus(result.code)).send(publicResult(result, options.resolveExcerpt));
   });
   app.post("/api/attempts", async (request, reply) => {
     const parsed = attemptSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ code: "invalid_request" });
     const { preference, ...fields } = parsed.data;
     const result = options.coach.submit(preference ? { ...fields, preference } : fields);
-    return reply.code(resultStatus(result.code)).send(publicResult(result));
+    return reply.code(resultStatus(result.code)).send(publicResult(result, options.resolveExcerpt));
   });
   app.post("/api/commands", async (request, reply) => {
     const parsed = commandSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ code: "invalid_request" });
     const result = options.coach.act(parsed.data);
-    return reply.code(resultStatus(result.code)).send(publicResult(result));
+    return reply.code(resultStatus(result.code)).send(publicResult(result, options.resolveExcerpt));
   });
   app.post("/api/retry-export", async (request, reply) => {
     const parsed = retryExportSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ code: "invalid_request" });
     const result = options.coach.retryExport(parsed.data.draftId, parsed.data.revision);
-    return reply.code(resultStatus(result.code)).send(publicResult(result));
+    return reply.code(resultStatus(result.code)).send(publicResult(result, options.resolveExcerpt));
   });
   return app;
 }
@@ -136,17 +139,23 @@ function resultStatus(code: string): number {
   return 200;
 }
 
-function publicResult({ code, card }: Result): Result {
+function publicResult({ code, card }: Result, resolveExcerpt: ExcerptResolver | undefined): Result {
   if (!card) return { code };
   const { draftId, revision, phase, question } = card;
-  const evidence = card.evidence.map(({ citationId, heading, revision }) => ({ citationId, heading, revision }));
+  const evidence = card.evidence.map(({ citationId, heading, revision }) => {
+    const citation = { citationId, heading, revision };
+    const excerpt = phase === "prediction" ? undefined : resolveExcerpt?.({ citationId, revision });
+    return excerpt === undefined ? citation : { ...citation, excerpt };
+  });
   const safe = { draftId, revision, phase, question, evidence };
   if (phase === "prediction") return { code, card: safe };
-  const { explanation, expectedTrace, transferQuestion, transferCorrect, filename } = card;
+  const { explanation, expectedTrace, transferQuestion, transferOptions, transferCorrect, filename } = card;
   return {
     code, card: {
       ...safe, ...(explanation === undefined ? {} : { explanation }), ...(expectedTrace === undefined ? {} : { expectedTrace }),
-      ...(transferQuestion === undefined ? {} : { transferQuestion }), ...(transferCorrect === undefined ? {} : { transferCorrect }),
+      ...(transferQuestion === undefined ? {} : { transferQuestion }),
+      ...(transferOptions === undefined ? {} : { transferOptions: transferOptions.map(({ id, label }) => ({ id, label })) }),
+      ...(transferCorrect === undefined ? {} : { transferCorrect }),
       ...(phase === "exported" && filename !== undefined ? { filename } : {}),
     },
   };

@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, readlinkSync, readdirSync, rmSync, symlinkSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createExporter, draftFromSamples } from "../src/index.js";
+import { createExporter, draftFromSamples, resolveSampleExcerpt } from "../src/index.js";
 
 test("draft cites the authored section and preserves the approved trace across preferences", () => {
   const trace = draftFromSamples({ misconception: "interrupt-repeat", preference: "trace" });
@@ -18,6 +18,18 @@ test("draft cites the authored section and preserves the approved trace across p
   assert.equal(trace.evidence[0]?.heading, "Interrupt and resume");
   assert.match(trace.evidence[0]?.revision ?? "", /^[a-f0-9]{64}$/);
   assert.equal(draftFromSamples({ misconception: "other", preference: "trace" }), null);
+});
+
+test("excerpts require the exact authored citation ID and full source revision", () => {
+  const draft = draftFromSamples({ misconception: "interrupt-repeat", preference: "trace" });
+  const citation = draft?.evidence[0];
+  assert.ok(citation);
+  const quote = resolveSampleExcerpt(citation);
+  assert.ok(quote);
+  assert.match(quote, /starts again from the beginning of that node\.$/);
+  assert.equal(readFileSync("fixtures/interrupt-resume.md", "utf8").includes(quote), true);
+  assert.equal(resolveSampleExcerpt({ ...citation, citationId: "unknown" }), undefined);
+  assert.equal(resolveSampleExcerpt({ ...citation, revision: citation.revision.slice(0, 12) }), undefined);
 });
 
 test("the authored simulator produces the same approved trace as the draft", () => {

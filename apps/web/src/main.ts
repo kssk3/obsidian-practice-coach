@@ -99,17 +99,17 @@ function field(label: string, input: HTMLTextAreaElement | HTMLInputElement, cla
 }
 
 /** Visible radio choices: answer options a learner compares must not hide inside a dropdown. */
-function choices(name: string, legend: string, pairs: readonly (readonly [string, string])[], inline = false) {
+function choices(name: string, legend: string, pairs: readonly (readonly [string, string])[], inline = false, preset: string | null = pairs[0]?.[0] ?? null) {
   const group = element("fieldset");
   group.append(element("legend", legend));
   const list = inline ? element("div", undefined, "inline") : group;
-  pairs.forEach(([value, label], index) => {
+  pairs.forEach(([value, label]) => {
     const choice = element("label", undefined, "choice");
     const input = element("input");
     input.type = "radio";
     input.name = name;
     input.value = value;
-    input.checked = index === 0;
+    input.checked = value === preset;
     choice.append(input, element("span", label));
     list.append(choice);
   });
@@ -310,9 +310,47 @@ function evidence(current: CardView) {
   if (current.evidence.length === 0) return undefined;
   const box = element("details", undefined, "evidence");
   const list = element("ul");
-  for (const source of current.evidence) list.append(element("li", `${source.heading} (${source.revision})`));
-  box.append(element("summary", `이 문제의 근거 노트 ${current.evidence.length}개`), list);
+  // The excerpt would give the answer away, so it is never drawn before the prediction is in.
+  const reveal = current.phase !== "prediction";
+  let excerpts = 0;
+  for (const source of current.evidence) {
+    const item = element("li");
+    item.append(element("span", `${source.heading} (${source.revision.slice(0, 12)})`, "source"));
+    if (reveal && source.excerpt) {
+      item.append(element("blockquote", source.excerpt, "excerpt"));
+      excerpts += 1;
+    }
+    list.append(item);
+  }
+  const label = excerpts > 0 ? `근거 발췌 ${excerpts}개 보기` : `이 문제의 근거 노트 ${current.evidence.length}개`;
+  box.append(element("summary", label), list);
   return box;
+}
+
+/** Transfer choices: the question names the radio group; nothing is preselected so the screen hints at no answer. */
+function transferForm(question: string, options: NonNullable<CardView["transferOptions"]>, draftKey: string,
+  send: (answer: string, submit: HTMLButtonElement) => void) {
+  const form = element("form");
+  const group = choices("transfer", question, options.map(({ id, label }) => [id, label] as const), false, drafts.get(draftKey) ?? null);
+  group.querySelector("legend")?.classList.add("question");
+  const submit = button("답변 제출", "primary", "submit", "transfer");
+  form.append(group, actionRow(submit));
+  form.addEventListener("change", () => {
+    drafts.set(draftKey, chosen(form, "transfer"));
+    notify("");
+  });
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const answer = chosen(form, "transfer");
+    if (!answer) {
+      // The status line sits right under the button, so the request appears where the learner is looking.
+      notify("선택지 하나를 고르세요.", true);
+      group.querySelector("input")?.focus();
+      return;
+    }
+    send(answer, submit);
+  });
+  return form;
 }
 
 /** The question itself labels the answer box, so question and answer sit 8px apart. */
@@ -383,16 +421,23 @@ function practice(container: HTMLElement, current: CardView) {
     return;
   }
   if (current.phase === "transfer") {
+    const question = current.transferQuestion ?? "앞 해설을 다른 상황에 적용해 답하세요.";
+    const send = (answer: string, submit: HTMLButtonElement) => command("transfer", submit, answer);
+    // Older drafts have no options and keep the free-text answer.
+    const options = current.transferOptions ?? [];
     container.append(
       heading(title),
-      answerForm(current.transferQuestion ?? "앞 해설을 다른 상황에 적용해 답하세요.", false, draftKey,
-        (answer, submit) => command("transfer", submit, answer)),
+      options.length >= 2 ? transferForm(question, options, draftKey, send) : answerForm(question, false, draftKey, send),
       recap(current),
     );
+    const sources = evidence(current);
+    if (sources) container.append(sources);
     return;
   }
   if (current.phase === "approval") {
     container.append(heading(title, "이 연습을 Markdown 카드로 저장할까요?"), decision((action, choice) => command(action, choice)), recap(current));
+    const sources = evidence(current);
+    if (sources) container.append(sources);
     return;
   }
 

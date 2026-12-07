@@ -18,6 +18,13 @@ export interface Evidence {
   citationId: string;
   heading: string;
   revision: string;
+  /** Verified excerpt of the cited section. Sent only after prediction, when citation id and revision still match. */
+  excerpt?: string;
+}
+
+export interface TransferOption {
+  id: string;
+  label: string;
 }
 
 export interface CardView {
@@ -29,6 +36,8 @@ export interface CardView {
   explanation?: string;
   expectedTrace?: readonly string[];
   transferQuestion?: string;
+  /** Choices for the transfer question; the chosen id is sent as Command.answer. Older drafts have none. */
+  transferOptions?: readonly TransferOption[];
   transferCorrect?: boolean;
   filename?: string;
 }
@@ -44,6 +53,7 @@ export interface Draft {
   explanation: string;
   expectedTrace: readonly string[];
   transferQuestion: string;
+  transferOptions?: readonly TransferOption[];
   transferAnswer: string;
 }
 

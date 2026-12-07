@@ -5,6 +5,7 @@ import type { DraftWorker, Evidence } from "../../contracts/src/index.js";
 
 const heading = "Interrupt and resume";
 const sourceId = "synthetic-interrupt-resume";
+const sampleExcerpt = "When an interrupted node resumes on the same thread, it starts again from the beginning of that node.";
 const fixtureRoot = resolve(import.meta.dirname, "../../..");
 const projectRoot = basename(fixtureRoot) === "dist" ? dirname(fixtureRoot) : fixtureRoot;
 const corpus = join(projectRoot, "fixtures");
@@ -25,11 +26,20 @@ function readEvidence(): Evidence | null {
     if (!info.isFile() || info.size > 16_384) return null;
     const markdown = readFileSync(file, "utf8");
     const section = markdown.split(/^## /m).find((part) => part.startsWith(heading + "\n"));
-    if (!section?.includes("starts again from the beginning of that node.")) return null;
+    if (!section?.includes(sampleExcerpt)) return null;
     const revision = createHash("sha256").update(section).digest("hex");
     return { citationId: `${sourceId}:${revision.slice(0, 12)}`, heading, revision };
   } finally {
     closeSync(file);
+  }
+}
+
+export function resolveSampleExcerpt({ citationId, revision }: Pick<Evidence, "citationId" | "revision">): string | undefined {
+  try {
+    const current = readEvidence();
+    if (current && current.citationId === citationId && current.revision === revision) return sampleExcerpt;
+  } catch {
+    return undefined;
   }
 }
 
@@ -45,7 +55,11 @@ export const draftFromSamples: DraftWorker = ({ misconception, preference }) => 
     evidence: [evidence],
     explanation: "Resuming an interrupted node starts that node from its beginning. A completed setup node is not repeated. Move one-time effects to a separate node after approval and make those effects safe to retry.",
     expectedTrace: ["setup", "before", "before", "after", "export"],
-    transferQuestion: "Choose where to place a one-time write. Answer with before-interrupt or after-approval.",
+    transferQuestion: "한 번만 실행해야 하는 저장 처리는 어디에 두면 좋을까요?",
+    transferOptions: [
+      { id: "before-interrupt", label: "중단되기 전, 같은 노드 안에 둡니다." },
+      { id: "after-approval", label: "승인이 끝난 뒤, 별도의 노드에 둡니다." },
+    ],
     transferAnswer: "after-approval",
   };
 };
