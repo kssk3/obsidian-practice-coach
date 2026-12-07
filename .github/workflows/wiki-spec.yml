@@ -1,0 +1,102 @@
+name: 위키 변경 스펙 초안
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: wiki-spec-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: 병합 커밋과 이력 가져오기
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Node.js 설정
+        uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: 코드 변경에서 검토 초안 추출
+        id: draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          drafts="$(node scripts/wiki-spec.mjs --push "$BEFORE_SHA" "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$RUNNER_TEMP/wiki-spec")"
+          if [[ -n "$drafts" ]]; then
+            printf 'ready=true\n' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 위키 검토 초안 첨부
+        if: steps.draft.outputs.ready == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: wiki-spec-${{ github.sha }}
+          path: ${{ runner.temp }}/wiki-spec/pr-*.md
+          if-no-files-found: error
+          overwrite: true
+
+      - name: 저장소에서 활성화한 경우에만 스펙 PR 초안 생성
+        if: steps.draft.outputs.ready == 'true' && vars.COACH_WIKI_PUBLISH == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.COACH_WIKI_PR_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo '스펙 PR 전용 게시 권한이 설정되지 않았습니다.' >&2
+            exit 1
+          fi
+          repository="repos/$GITHUB_REPOSITORY"
+          for draft in "$RUNNER_TEMP"/wiki-spec/pr-*.md; do
+            [[ -f "$draft" && "${draft##*/}" =~ ^pr-([1-9][0-9]*)-([a-f0-9]{40})\.md$ ]]
+            number="${BASH_REMATCH[1]}"
+            merge_sha="${BASH_REMATCH[2]}"
+            git merge-base --is-ancestor "$merge_sha" "$GITHUB_SHA"
+            branch="wiki-spec/pr-$number-$merge_sha"
+            file="docs/wiki/raw/changes/pr-$number-$merge_sha.md"
+            # The generated Markdown links to knowledge relative to raw/changes/.
+            existing="$(gh api --method GET "$repository/pulls" \
+              -f state=all -f "head=$GITHUB_REPOSITORY_OWNER:$branch" --jq length)"
+            if [[ "$existing" != 0 ]]; then
+              continue
+            fi
+            if ! branch_sha="$(gh api "$repository/git/ref/heads/$branch" --jq '.object.sha')"; then
+              gh api --method POST "$repository/git/refs" \
+                -f "ref=refs/heads/$branch" -f "sha=$merge_sha" --silent
+              branch_sha="$merge_sha"
+            fi
+            [[ "$branch_sha" =~ ^[a-f0-9]{40}$ ]]
+            if [[ "$branch_sha" == "$merge_sha" ]]; then
+              body="$(base64 -w0 "$draft" | jq --raw-input --slurp --compact-output \
+                --arg message "docs: 위키 변경 스펙 초안 PR #$number" --arg branch "$branch" \
+                '{message: $message, content: ., branch: $branch}')"
+              gh api --method PUT "$repository/contents/$file" --input - --silent <<< "$body"
+            else
+              # Allow retry after the draft commit succeeded but PR creation failed.
+              gh api "$repository/compare/$merge_sha...$branch_sha" |
+                jq -e --arg path "$file" '
+                  .status == "ahead" and .total_commits == 1 and
+                  (.files | length) == 1 and .files[0].filename == $path and .files[0].status == "added"' >/dev/null
+              blob="$(gh api --method GET "$repository/contents/$file" -f "ref=$branch" --jq .sha)"
+              [[ "$blob" == "$(git hash-object "$draft")" ]]
+            fi
+            gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" --draft \
+              --title "docs: 코드 PR #$number 위키 스펙 검토" \
+              --body "원본 코드 PR #$number, 병합 커밋 \`$merge_sha\`. 검토자가 동작 차이와 테스트 결과를 기록하고 연결된 현재 정책을 갱신한 뒤 승인합니다."
+          done

@@ -14,7 +14,7 @@
     "build": "tsc --project tsconfig.json",
     "typecheck": "tsc --noEmit --project tsconfig.json",
     "lint": "eslint . --max-warnings=0",
-    "test": "node --import tsx --test \"packages/**/*.test.ts\" \"apps/**/*.test.ts\"",
+    "test": "node --import tsx --test \"packages/**/*.test.ts\" \"apps/**/*.test.ts\" \"scripts/*.test.mjs\"",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "wiki:lint": "node scripts/check-wiki.mjs",
     "secrets:scan": "gitleaks dir --no-banner --redact=100 .",
