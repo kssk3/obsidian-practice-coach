@@ -45,6 +45,12 @@ export interface CardView {
 export interface Result {
   code: string;
   card?: CardView;
+  recovery?: DraftRecovery;
+}
+
+export interface DraftRecovery {
+  attemptId: string;
+  revision: number;
 }
 
 export interface Draft {
@@ -57,5 +63,5 @@ export interface Draft {
   transferAnswer: string;
 }
 
-export type DraftWorker = (input: { misconception: string; preference: "trace" | "actions" }) => Draft | null;
+export type DraftWorker = (input: { misconception: string; preference: "trace" | "actions" }) => Draft | null | Promise<Draft | null>;
 export type ExportWorker = (input: { draftId: string; markdown: string }) => { filename: string };

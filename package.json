@@ -24,14 +24,17 @@
     "mcp": "node dist/apps/mcp-server/src/main.js"
   },
   "dependencies": {
+    "@langchain/core": "1.5.2",
     "@langchain/langgraph": "1.7.7",
     "@modelcontextprotocol/sdk": "1.32.2",
+    "deepagents": "1.17.1",
     "fastify": "5.12.8",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "24.19.4",
     "eslint": "10.16.0",
+    "playwright-core": "1.65.2",
     "tsx": "4.23.15",
     "typescript": "5.9.3",
     "typescript-eslint": "8.74.0"

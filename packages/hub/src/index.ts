@@ -1,4 +1,4 @@
-import type { Attempt, CardView, Command, Draft, DraftWorker, ExportWorker, Result } from "../../contracts/src/index.js";
+import type { Attempt, CardView, Command, Draft, DraftRecovery, DraftWorker, ExportWorker, Result } from "../../contracts/src/index.js";
 import { gradeAttempt, gradeTransfer } from "../../practice/src/index.js";
 
 interface Episode {
@@ -26,6 +26,23 @@ interface Receipt {
   result: Result;
 }
 
+interface DraftReservation {
+  episodeId: string;
+  input: Parameters<DraftWorker>[0];
+  revision: number;
+  ownerPid: number | null;
+}
+
+interface AttemptReceipt extends Receipt {
+  draftReservation?: DraftReservation;
+  lastRetryRevision?: number;
+}
+
+interface DraftOwner {
+  pid: number;
+  isRunning(pid: number): boolean;
+}
+
 interface ExportIntent {
   draftId: string;
   markdown: string;
@@ -38,7 +55,7 @@ interface CommandReceipt extends Receipt {
 type ExportDecision = { result: Result } | { receiptId: string };
 
 export interface CoachState {
-  attempts: Receipt[];
+  attempts: AttemptReceipt[];
   commands: CommandReceipt[];
   episodes: Episode[];
   cards: Card[];
@@ -54,18 +71,24 @@ export interface Store {
 }
 
 export interface Coach {
-  submit(attempt: Attempt): Result;
+  submit(attempt: Attempt): Promise<Result>;
+  attemptStatus(attemptId: string): Result;
+  retryDraft(recovery: DraftRecovery): Promise<Result>;
   act(command: Command): Result;
   retryExport(draftId: string, revision: number): Result;
   status(draftId?: string): Result;
 }
 
-export function createCoach({ store, draft, exportCard }: { store: Store; draft: DraftWorker; exportCard: ExportWorker }): Coach {
-  function submit(attempt: Attempt): Result {
+type DraftDecision = { result: Result } | { reservation: DraftReservation };
+
+export function createCoach({ store, draft, exportCard, draftOwner }: {
+  store: Store; draft: DraftWorker; exportCard: ExportWorker; draftOwner: DraftOwner;
+}): Coach {
+  async function submit(attempt: Attempt): Promise<Result> {
     const { attemptId, exerciseId, quizRevision, answerOption, preference = "trace" } = attempt;
     if (!attemptId.trim() || (preference !== "trace" && preference !== "actions")) return { code: "INVALID_ATTEMPT" };
     const fingerprint = JSON.stringify([exerciseId, quizRevision, answerOption, preference]);
-    const decision = store.update((state): { result: Result } | { episodeId: string; misconception: string } => {
+    const decision = store.update((state): DraftDecision => {
       const previous = state.attempts.find((receipt) => receipt.id === attemptId);
       if (previous) {
         return { result: previous.fingerprint === fingerprint ? previous.result : { code: "ATTEMPT_CONFLICT" } };
@@ -76,29 +99,79 @@ export function createCoach({ store, draft, exportCard }: { store: Store; draft:
         state.episodes = state.episodes.filter((episode) => episode.concept !== grade.concept);
       }
       const reserved = grade.misconception === null ? undefined : reserveEpisode(state, grade.concept, grade.misconception, exerciseId);
-      const result = { code: reserved ? "COACHING_PENDING" : "ATTEMPT_RECORDED" };
-      state.attempts.push({ id: attemptId, fingerprint, result });
-      return reserved ? { episodeId: reserved.id, misconception: reserved.misconception } : { result };
+      if (!reserved) {
+        const result = { code: "ATTEMPT_RECORDED" };
+        state.attempts.push({ id: attemptId, fingerprint, result });
+        return { result };
+      }
+      const reservation = {
+        episodeId: reserved.id, input: { misconception: reserved.misconception, preference },
+        revision: 1, ownerPid: draftOwner.pid,
+      };
+      state.attempts.push({ id: attemptId, fingerprint, result: { code: "COACHING_PENDING" }, draftReservation: reservation });
+      return { reservation };
     });
-    if ("result" in decision) return decision.result;
+    return "result" in decision ? decision.result : runDraft(attemptId, decision.reservation);
+  }
 
+  function attemptStatus(attemptId: string): Result {
+    return store.read((state) => recoveryStatus(state, state.attempts.find((item) => item.id === attemptId)));
+  }
+
+  function recoveryStatus(state: CoachState, receipt: AttemptReceipt | undefined): Result {
+    if (!receipt) return { code: "ATTEMPT_NOT_FOUND" };
+    const reservation = receipt.draftReservation;
+    if (!reservation) {
+      const untracked = receipt.result.code === "COACHING_PENDING" || receipt.result.code === "COACHING_INTERRUPTED";
+      return untracked ? { code: "DRAFT_RECOVERY_UNAVAILABLE" } : receipt.result;
+    }
+    if (!state.episodes.some((episode) => episode.id === reservation.episodeId)) return { code: "COACHING_CANCELLED" };
+    if (reservation.ownerPid !== null && draftOwner.isRunning(reservation.ownerPid)) return { code: "COACHING_PENDING" };
+    return { code: "COACHING_RECOVERABLE", recovery: { attemptId: receipt.id, revision: reservation.revision } };
+  }
+
+  async function retryDraft({ attemptId, revision }: DraftRecovery): Promise<Result> {
+    if (!attemptId.trim() || !Number.isSafeInteger(revision) || revision < 1) return { code: "INVALID_ATTEMPT" };
+    const decision = store.update((state): DraftDecision => {
+      const receipt = state.attempts.find((item) => item.id === attemptId);
+      const current = receipt?.draftReservation;
+      const result = recoveryStatus(state, receipt);
+      if (!receipt || result.code === "DRAFT_RECOVERY_UNAVAILABLE") return { result };
+      if (current?.revision !== revision) {
+        const duplicate = receipt.lastRetryRevision === revision && !result.recovery;
+        return { result: duplicate ? result : { code: "STALE_DRAFT_RETRY" } };
+      }
+      if (!result.recovery) return { result };
+      const reservation = { ...current, revision: current.revision + 1, ownerPid: draftOwner.pid };
+      receipt.draftReservation = reservation;
+      receipt.lastRetryRevision = revision;
+      receipt.result = { code: "COACHING_PENDING" };
+      return { reservation };
+    });
+    return "result" in decision ? decision.result : runDraft(attemptId, decision.reservation);
+  }
+
+  async function runDraft(attemptId: string, reservation: DraftReservation): Promise<Result> {
     let candidate: Draft | null | "interrupted";
     try {
-      candidate = draft({ misconception: decision.misconception, preference });
+      candidate = await draft(reservation.input);
     } catch {
       candidate = "interrupted";
     }
     return store.update((state) => {
       const receipt = state.attempts.find((item) => item.id === attemptId);
       if (!receipt) throw new Error("Missing draft reservation");
-      if (!state.episodes.some((episode) => episode.id === decision.episodeId)) {
+      if (receipt.draftReservation?.revision !== reservation.revision) return receipt.result;
+      delete receipt.draftReservation;
+      if (!state.episodes.some((episode) => episode.id === reservation.episodeId)) {
         receipt.result = { code: "COACHING_CANCELLED" };
       } else if (candidate === "interrupted") {
+        receipt.draftReservation = { ...reservation, ownerPid: null };
         receipt.result = { code: "COACHING_INTERRUPTED" };
       } else if (!candidate || candidate.evidence.length === 0) {
         receipt.result = { code: "EVIDENCE_UNAVAILABLE" };
       } else {
-        const card: Card = { id: crypto.randomUUID(), episodeId: decision.episodeId, revision: 1, phase: "prediction", draft: candidate };
+        const card: Card = { id: crypto.randomUUID(), episodeId: reservation.episodeId, revision: 1, phase: "prediction", draft: candidate };
         state.cards.push(card);
         receipt.result = { code: "COACHING_READY", card: viewOf(card) };
       }
@@ -189,7 +262,7 @@ export function createCoach({ store, draft, exportCard }: { store: Store; draft:
     });
   }
 
-  return { submit, act, retryExport, status };
+  return { submit, attemptStatus, retryDraft, act, retryExport, status };
 }
 
 function reserveEpisode(state: CoachState, concept: string, misconception: string, exerciseId: string): Episode | undefined {
@@ -260,25 +333,26 @@ function viewOf(card: Card): CardView {
 }
 
 function renderMarkdown(card: Card): string {
-  const { question, explanation, expectedTrace, transferQuestion, transferAnswer, evidence } = card.draft;
+  const { question, explanation, expectedTrace, transferQuestion, transferAnswer, transferOptions, evidence } = card.draft;
+  const answerLabel = transferOptions?.find(({ id }) => id === transferAnswer)?.label;
   return [
-    "# Obsidian Practice Coach",
+    "# Obsidian 연습 카드",
     "",
-    "## Prediction",
+    "## 예측 문제",
     question,
     "",
-    "## Explanation",
+    "## 해설",
     explanation,
     "",
-    expectedTrace.join(" → "),
+    `실제 로그 순서: ${expectedTrace.join(" → ")}`,
     "",
-    "## Transfer",
+    "## 전이 문제",
     transferQuestion,
     "",
-    `Expected answer: ${transferAnswer}`,
+    `정답: ${answerLabel === undefined ? transferAnswer : `${answerLabel} (${transferAnswer})`}`,
     "",
-    "## Evidence",
-    ...evidence.map(({ citationId, heading, revision }) => `- ${heading} (${citationId}, rev ${revision})`),
+    "## 근거",
+    ...evidence.map(({ citationId, heading, revision }) => `- ${heading} (${citationId}, 리비전 ${revision})`),
     "",
   ].join("\n");
 }

@@ -53,6 +53,24 @@ let loaded = false;
 let retryKey: string | undefined;
 /** Typed answers and quiz picks survive re-renders and failed requests. */
 const drafts = new Map<string, string>();
+
+/**
+ * Small per-tab memory for the learning flow: the typed prediction, whether its feedback was seen, and the chosen
+ * transfer option. It survives a reload in this tab only; without storage the flow still works, just without memory.
+ */
+const memo = {
+  save(kind: "prediction" | "reviewed" | "pick", draftId: string, value: string) {
+    try { sessionStorage.setItem(`coach-${kind}:${draftId}`, value); } catch { /* optional */ }
+  },
+  load(kind: "prediction" | "reviewed" | "pick", draftId: string) {
+    try { return sessionStorage.getItem(`coach-${kind}:${draftId}`) ?? undefined; } catch { return undefined; }
+  },
+};
+
+/** After a prediction the next screen is its feedback (Brilliant, Duolingo), until the learner moves on. */
+function showsPredictionFeedback(current: CardView) {
+  return current.phase === "transfer" && memo.load("reviewed", current.draftId) !== "yes" && drafts.get(`${current.draftId}:reviewed`) !== "yes";
+}
 const quizPicks = new Map<string, string>();
 /** The same request content keeps the same id until it succeeds, so a retry is a replay, not a second write. */
 const pendingIds = new Map<string, string>();
@@ -237,15 +255,16 @@ function login(container: HTMLElement) {
 }
 
 function quiz(container: HTMLElement) {
-  container.append(heading("연습 시작하기", "문항을 고르고 재개했을 때 무엇이 다시 실행되는지 답하세요."));
+  container.append(heading("1단계 · 문항 풀기", "문항을 고르고, 재개했을 때 무엇이 다시 실행되는지 답하세요."));
   const form = element("form");
   form.append(
     choices("exercise", "풀 문항", [["q-before", "1. 중단 직전 로그가 재개될 때"], ["q-resume", "2. 이전 노드와 중단 노드의 재실행"]]),
+    // No preset: a preselected answer would hand the learner the correct option.
     choices("answer", "내 답변", [
       ["correct", "중단한 노드의 시작부터 다시 실행한다"],
       ["wrong", "중단 직전까지 실행한 줄은 다시 실행하지 않는다"],
       ["other", "완료된 노드를 포함해 그래프 전체가 다시 실행한다"],
-    ]),
+    ], false, null),
     choices("preference", "해설 보기 방식", [["trace", "실행 로그 먼저"], ["actions", "동작 흐름 먼저"]], true),
     actionRow(button("답변 기록 제출", "primary", "submit", "attempt")),
   );
@@ -253,14 +272,35 @@ function quiz(container: HTMLElement) {
     const input = form.querySelector<HTMLInputElement>(`input[name="${name}"][value="${value}"]`);
     if (input) input.checked = true;
   }
+  // Same pattern as the transfer question: submit waits for an answer, and says so.
+  const answerPrompt = "내 답변을 고르면 제출할 수 있어요.";
+  const submitButton = form.querySelector<HTMLButtonElement>("button[type=submit]");
+  const ready = () => { if (submitButton) submitButton.disabled = busy || !chosen(form, "answer"); };
+  ready();
+  if (submitButton?.disabled && !busy && feedback.dataset.tone !== "error") notify(answerPrompt);
   form.addEventListener("change", (event) => {
-    if (event.target instanceof HTMLInputElement) quizPicks.set(event.target.name, event.target.value);
+    const pick = event.target;
+    if (!(pick instanceof HTMLInputElement)) return;
+    quizPicks.set(pick.name, pick.value);
+    if (pick.name === "exercise") {
+      quizPicks.delete("answer");
+      const answer = form.querySelector<HTMLInputElement>("input[name=answer]:checked");
+      if (answer) answer.checked = false;
+      if (!busy) notify(answerPrompt);
+    }
+    ready();
+    if (chosen(form, "answer") && /고르면 제출할 수 있어요|고르세요/.test(feedback.textContent ?? "")) notify("");
   });
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     if (busy) return;
     const exerciseId = chosen(form, "exercise");
     const answerOption = chosen(form, "answer");
+    if (!answerOption) {
+      notify("내 답변을 하나 고르세요.", true);
+      form.querySelector<HTMLInputElement>("input[name=answer]")?.focus();
+      return;
+    }
     const preference = chosen(form, "preference") === "actions" ? "actions" : "trace";
     const submit = form.querySelector<HTMLButtonElement>("button[type=submit]");
     void request("/api/attempts", {
@@ -270,20 +310,112 @@ function quiz(container: HTMLElement) {
   container.append(form, element("p", "서로 다른 문항에서 같은 오개념이 반복되면 예측 문제를 한 건 제안합니다.", "evidence"));
 }
 
-/** Earlier question, explanation and trace on a quiet background: context, not the current focus. */
-function recap(current: CardView) {
-  const box = element("section", undefined, "recap");
-  box.setAttribute("aria-label", "앞 단계 해설");
-  box.append(element("h3", "앞 문제와 해설"));
-  if (current.transferCorrect !== undefined) {
-    const verdict = element("p", current.transferCorrect ? "✓ 전이 문제 정답" : "✗ 전이 문제 오답", "verdict");
-    verdict.dataset.correct = String(current.transferCorrect);
-    box.append(verdict);
+/** My prediction and the real log in the same frame, side by side: the comparison the exercise is about. */
+function comparison(current: CardView, replayable = false) {
+  const compare = element("div", undefined, "compare");
+  const mine = (drafts.get(`${current.draftId}:prediction`) ?? memo.load("prediction", current.draftId))?.trim();
+  if (mine) {
+    const own = element("div", undefined, "mine");
+    own.append(element("h4", "내 예측"), element("p", mine, "typed"));
+    compare.append(own);
   }
-  box.append(element("p", current.question));
-  if (current.explanation) box.append(element("p", current.explanation));
-  if (current.expectedTrace?.length) box.append(trace(current.expectedTrace));
+  if (replayable && isRecordedRun(current.expectedTrace)) compare.append(replay());
+  else if (current.expectedTrace?.length) {
+    const real = element("div", undefined, "actual");
+    real.append(element("h4", "실제 로그 순서"), trace(current.expectedTrace));
+    compare.append(real);
+  }
+  return compare;
+}
+
+/**
+ * The approval-path run recorded by fixtures/interrupt-trace.mjs (LangGraph 1.7.7): the approval node logs `before`,
+ * pauses in interrupt("approve"), and on resume starts again from its first line. Only a card whose log is exactly this
+ * run is replayed; for any other log the pause and resume lines are unknown, so the plain log stays.
+ */
+const RECORDED_RUN = ["setup", "before", "before", "after", "export"] as const;
+const APPROVAL_NODE = ['log("before")', 'interrupt("approve")', 'log("after")'] as const;
+const REPLAY = [
+  { line: 1, marker: "멈춘 줄", count: 2, message: "승인 응답을 기다리는 중입니다.", action: "재개 후 첫 줄 보기" },
+  { line: 0, marker: "재개된 줄", count: 3, message: "승인 노드가 첫 줄부터 다시 실행되어 `before`가 한 번 더 찍혔습니다.", action: "승인 이후 로그 보기" },
+  { line: 2, marker: "실행된 줄", count: 4, message: "`interrupt()`가 받은 승인값을 돌려주고 `after`가 찍혔습니다.", action: "내보내기 로그 보기" },
+  { line: -1, marker: "", count: 5, message: "승인 경로가 별도 내보내기 노드까지 실행됐습니다.", action: "처음부터 다시 보기" },
+] as const;
+
+function isRecordedRun(nodes: readonly string[] | undefined) {
+  return nodes?.length === RECORDED_RUN.length && nodes.every((node, index) => node === RECORDED_RUN[index]);
+}
+
+/** Step through the recorded run in place: code line, its marker and the log so far change together; focus stays. */
+function replay() {
+  const box = element("section", undefined, "replay");
+  box.setAttribute("aria-labelledby", "replay-title");
+  // As in the approved demo: a recorded synthetic run, not a live approval waiting for the learner.
+  const title = element("h4", "합성 기록 재생 · 승인 노드");
+  title.id = "replay-title";
+  const message = element("p", undefined, "explanation");
+  message.setAttribute("role", "status");
+  const code = element("ol", undefined, "code");
+  code.setAttribute("aria-label", "승인 노드 코드");
+  const lines = APPROVAL_NODE.map((text, index) => {
+    const line = element("li");
+    line.append(element("code", `${index + 1}  ${text}`), element("span", undefined, "marker"));
+    code.append(line);
+    return line;
+  });
+  const logTitle = element("h4", "실제 로그");
+  const log = element("div");
+  const step = button("", "secondary");
+  step.classList.add("replay-step");
+  let index = 0;
+  const show = () => {
+    const state = REPLAY[index] ?? REPLAY[0];
+    lines.forEach((line, at) => {
+      const active = at === state.line;
+      line.toggleAttribute("aria-current", active);
+      if (active) line.setAttribute("aria-current", "true");
+      const marker = line.querySelector(".marker");
+      if (marker) marker.textContent = active ? state.marker : "";
+    });
+    const track = trace(RECORDED_RUN.slice(0, state.count));
+    for (const rerun of track.querySelectorAll(".sr-only")) {
+      rerun.textContent = " (재실행)";
+      rerun.className = "rerun-label";
+    }
+    log.replaceChildren(track);
+    message.textContent = state.message;
+    inlineCode(box);
+    step.textContent = state.action;
+  };
+  step.addEventListener("click", () => { index = (index + 1) % REPLAY.length; show(); });
+  box.append(title, message, code, logTitle, log, step);
+  show();
   return box;
+}
+
+/** On later steps the earlier explanation stays one click away instead of competing with the current question. */
+function recap(current: CardView) {
+  const box = element("details", undefined, "recap");
+  const body = element("div", undefined, "recap-body");
+  body.append(element("p", current.question, "asked"), comparison(current));
+  if (current.explanation) body.append(element("p", current.explanation, "why"));
+  box.append(element("summary", "앞 해설 다시 보기"), body);
+  return box;
+}
+
+/** The verdict sits above the next decision, with the answer the learner chose (Brilliant's result bar). */
+function resultBand(current: CardView) {
+  if (current.transferCorrect === undefined) return undefined;
+  const band = element("div", undefined, "result-band");
+  band.dataset.correct = String(current.transferCorrect);
+  band.setAttribute("role", "group");
+  band.setAttribute("aria-label", "전이 문제 결과");
+  band.append(element("p", current.transferCorrect ? "✓ 전이 문제 정답이에요" : "✗ 전이 문제 오답이에요", "verdict"));
+  const pick = drafts.get(`${current.draftId}:transfer`) ?? memo.load("pick", current.draftId);
+  const label = current.transferOptions?.find(({ id }) => id === pick)?.label;
+  if (label) band.append(element("p", `내가 고른 답: ${label}`, "picked"));
+  if (!current.transferCorrect) band.append(element("p", "아래 「앞 해설 다시 보기」에서 재개 때 다시 실행되는 구간을 확인해 보세요.", "hint"));
+  return band;
 }
 
 /** The execution order as a track of nodes; pause, resume and re-run carry a symbol as well as a tint. */
@@ -315,7 +447,7 @@ function evidence(current: CardView) {
   let excerpts = 0;
   for (const source of current.evidence) {
     const item = element("li");
-    item.append(element("span", `${source.heading} (${source.revision.slice(0, 12)})`, "source"));
+    item.append(element("span", source.heading, "source"), element("span", ` · 리비전 ${source.revision.slice(0, 8)}`, "rev"));
     if (reveal && source.excerpt) {
       item.append(element("blockquote", source.excerpt, "excerpt"));
       excerpts += 1;
@@ -334,9 +466,17 @@ function transferForm(question: string, options: NonNullable<CardView["transferO
   const group = choices("transfer", question, options.map(({ id, label }) => [id, label] as const), false, drafts.get(draftKey) ?? null);
   group.querySelector("legend")?.classList.add("question");
   const submit = button("답변 제출", "primary", "submit", "transfer");
+  // Like Brilliant's Check: nothing to submit until a choice is made, and the reason is written next to it.
+  const ready = () => { submit.disabled = busy || !chosen(form, "transfer"); };
   form.append(group, actionRow(submit));
+  ready();
+  // A disabled button always says why, right under it; only an error message takes precedence.
+  if (submit.disabled && !busy && feedback.dataset.tone !== "error") notify("선택지를 고르면 답변을 제출할 수 있어요.");
   form.addEventListener("change", () => {
-    drafts.set(draftKey, chosen(form, "transfer"));
+    const pick = chosen(form, "transfer");
+    drafts.set(draftKey, pick);
+    memo.save("pick", draftKey.slice(0, draftKey.lastIndexOf(":")), pick);
+    ready();
     notify("");
   });
   form.addEventListener("submit", (event) => {
@@ -361,7 +501,11 @@ function answerForm(question: string, prediction: boolean, draftKey: string, sen
   input.required = true;
   input.maxLength = 2000;
   input.value = drafts.get(draftKey) ?? "";
-  input.addEventListener("input", () => drafts.set(draftKey, input.value));
+  if (prediction) input.placeholder = "로그 이름을 찍히는 순서대로 → 로 이어 적으세요.";
+  input.addEventListener("input", () => {
+    drafts.set(draftKey, input.value);
+    if (prediction) memo.save("prediction", draftKey.slice(0, draftKey.lastIndexOf(":")), input.value);
+  });
   const submit = button(prediction ? "예측 제출" : "답변 제출", "primary", "submit", prediction ? "predict" : "transfer");
   form.append(field(question, input, "question"), actionRow(submit));
   form.addEventListener("submit", (event) => {
@@ -420,6 +564,29 @@ function practice(container: HTMLElement, current: CardView) {
     if (sources) container.append(sources);
     return;
   }
+  if (showsPredictionFeedback(current)) {
+    const next = button("전이 문제 풀기", "primary", "button", "review");
+    next.addEventListener("click", () => {
+      drafts.set(`${current.draftId}:reviewed`, "yes");
+      memo.save("reviewed", current.draftId, "yes");
+      notify("");
+      render();
+      activity?.querySelector<HTMLElement>("input, textarea")?.focus();
+    });
+    container.append(heading("2단계 · 예측 결과", "내 예측과 실제 로그를 비교해 보세요."), comparison(current, true));
+    // With the replay, its step messages explain the run first, so the full explanation follows the next action
+    // and the action stays on the first screen; without it the explanation still leads.
+    const replayed = isRecordedRun(current.expectedTrace);
+    const why = current.explanation ? element("p", current.explanation, replayed ? "why after" : "why lead") : undefined;
+    if (why && !replayed) container.append(why);
+    const row = actionRow(next);
+    row.classList.add("block");
+    container.append(row);
+    if (why && replayed) container.append(why);
+    const sources = evidence(current);
+    if (sources) container.append(sources);
+    return;
+  }
   if (current.phase === "transfer") {
     const question = current.transferQuestion ?? "앞 해설을 다른 상황에 적용해 답하세요.";
     const send = (answer: string, submit: HTMLButtonElement) => command("transfer", submit, answer);
@@ -435,6 +602,8 @@ function practice(container: HTMLElement, current: CardView) {
     return;
   }
   if (current.phase === "approval") {
+    const band = resultBand(current);
+    if (band) container.append(band);
     container.append(heading(title, "이 연습을 Markdown 카드로 저장할까요?"), decision((action, choice) => command(action, choice)), recap(current));
     const sources = evidence(current);
     if (sources) container.append(sources);
@@ -476,16 +645,33 @@ function placeFeedback() {
   else activity?.after(feedback);
 }
 
+/** Text written as `name` in drafts becomes inline code; built from text nodes only, never parsed as HTML. */
+function inlineCode(scope: HTMLElement) {
+  for (const target of scope.querySelectorAll<HTMLElement>(".question, .asked, .why, .explanation")) {
+    if (target.children.length > 0 || !target.textContent?.includes("`")) continue;
+    // Only matched pairs become code; an unpaired backtick and an empty pair stay as plain text.
+    const nodes: Node[] = [];
+    let rest = target.textContent;
+    for (let match = /`([^`]+)`/.exec(rest); match; match = /`([^`]+)`/.exec(rest)) {
+      nodes.push(document.createTextNode(rest.slice(0, match.index)), element("code", match[1]));
+      rest = rest.slice(match.index + match[0].length);
+    }
+    if (nodes.length === 0) continue;
+    target.replaceChildren(...nodes, document.createTextNode(rest));
+  }
+}
+
 function render() {
   if (!activity) return;
   activity.after(feedback);
   activity.replaceChildren();
   activity.setAttribute("aria-busy", String(!loaded));
-  renderSteps(!loaded || needsSession ? undefined : card ? STEP_OF_PHASE[card.phase] : 0);
+  renderSteps(!loaded || needsSession ? undefined : card ? (showsPredictionFeedback(card) ? 1 : STEP_OF_PHASE[card.phase]) : 0);
   if (!loaded) skeleton(activity);
   else if (needsSession) login(activity);
   else if (card) practice(activity, card);
   else quiz(activity);
+  inlineCode(activity);
   placeFeedback();
 }
 

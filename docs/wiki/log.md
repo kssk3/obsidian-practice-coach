@@ -115,3 +115,21 @@
 - After: 코치 포트별로 브라우저 세션을 유지하고, 요청이 거절되면 서버에서 이유를 확인할 수 있습니다.
 - Evidence: [두 포트 및 재시작 HTTP 검증](raw/practice/session-403-2026-12-07.md) (source PRACTICE-SESSION).
 - Limit: 과거에 한 차례 관찰된 403의 정확한 원인은 확인할 수 없습니다. 재시작 뒤 다시 연결하는 절차는 현재도 필요합니다.
+
+## INS-010 · 학습 화면을 한국어로 정리하고 화면 회귀를 CI에서 검사
+
+- Work ID: COACH-WEB
+- Status: proposed
+- Before: 첫 퀴즈에서 정답이 미리 선택돼 있었고, 예측 문제·해설·근거·저장 카드가 영어였습니다. 예측과 실제 로그를 비교할 수 없었고, 화면 규칙 검사는 저장소 밖에 있었습니다.
+- After: 답을 미리 고르지 않고 고르기 전에는 제출을 비활성으로 둡니다. 학습 문장과 카드를 한국어로 표시합니다. 예측 직후에는 내 예측과 실제 로그를 비교하는 피드백 화면을 먼저 보여 주고, 전이 판정은 저장 결정 위에 표시합니다(Refero의 Brilliant·Duolingo 화면 참고). 화면 규칙 측정과 실패 뒤 같은 ID 재시도 검사를 `npm test`와 CI에서 실행합니다.
+- Evidence: [웹 학습 화면 품질 개선 기록](raw/practice/web-quality-2026-12-07.md) (source PRACTICE-WEB).
+- Limit: 코드 PR 리뷰와 스펙 PR 검토를 거친 뒤 현재 정책에 반영합니다. 학습 효과와 화면 낭독기 안내는 측정하지 않았습니다.
+
+## INS-011 · 단계별 재생, Deep Agents 모의 초안, SQLite 초안 복구 통합
+
+- Work ID: COACH-INTEGRATION
+- Status: proposed
+- Before: 예측 피드백은 실행 로그 전체를 한 번에 보여 줬습니다. 초안은 고정 문장으로만 만들었고, 초안 생성 중 서버가 종료되면 `COACHING_PENDING`이 남아 복구할 방법이 없었습니다. 다른 문항으로 바꿔도 이전에 고른 답이 남아 그대로 제출될 수 있었습니다.
+- After: 피드백 화면에서 합성 실행 기록을 한 줄씩 재생합니다. `COACH_DRAFT_MODE=deep-agents-mock`에서는 Deep Agents가 합성 노트 읽기 도구를 실행하고, 같은 실행에서 읽은 출처만 인용합니다. 서버가 종료된 초안은 `COACHING_RECOVERABLE`로 표시되고 쓰기 키의 명시적 `retry-draft`로만 다시 만들어집니다. 문항을 바꾸면 답 선택이 초기화됩니다.
+- Evidence: [통합 후보 기록](raw/practice/integration-2026-12-08.md) (source PRACTICE-INTEGRATION).
+- Limit: 코드 PR 리뷰와 스펙 PR 검토를 거친 뒤 현재 정책에 반영합니다. 웹 복구 화면은 없고, 실제 모델 품질·비용과 화면 낭독기는 확인하지 않았습니다.

@@ -72,7 +72,7 @@ label.choice input { flex: none; width: 20px; height: 20px; margin: 0; accent-co
 .input-group label { font-weight: 650; }
 textarea, input[type="password"] { width: 100%; padding: 12px 16px; min-height: 48px; border: 2px solid transparent; border-radius: var(--radius);
   color: inherit; background: var(--page); font: inherit; }
-textarea { min-height: 120px; resize: vertical; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .95rem; }
+textarea { min-height: 104px; resize: vertical; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .95rem; }
 textarea:focus, input[type="password"]:focus { border-color: var(--accent); background: var(--sheet); outline: none; }
 
 /* Buttons: one filled primary per state, full width on the sheet. */
@@ -90,9 +90,44 @@ button.secondary { border: 0; background: var(--sheet); color: var(--ink-2); box
 .decision button:hover:not(:disabled) { background: var(--page); }
 .decision .hint { color: var(--ink-2); font-size: .9rem; text-align: center; }
 
-/* Ground: earlier steps on grey inside the sheet. */
-.recap { display: grid; gap: 12px; margin-top: 32px; padding: 20px; background: var(--page); border-radius: 20px; }
+/* Ground: earlier steps fold away on grey inside the sheet; the current question stays the only focus. */
+.recap { margin-top: 24px; padding: 0 16px; background: var(--page); border-radius: 16px; }
+.recap > summary { display: flex; align-items: center; gap: 8px; min-height: 48px; font-weight: 650; color: var(--ink-2); cursor: pointer; list-style: none; }
+.recap > summary::-webkit-details-marker { display: none; }
+.recap > summary::before { content: "▸"; font-size: .8rem; }
+.recap[open] > summary::before { content: "▾"; }
+.recap-body { display: grid; gap: 12px; padding-bottom: 16px; }
+/* Feedback right after an answer (Brilliant result bar, Duolingo solution strip): verdict in words and symbol. */
+.result-band { display: grid; gap: 4px; margin-bottom: 24px; padding: 14px 18px; border-radius: 16px; border: 2px solid currentColor; }
+.result-band[data-correct="true"] { color: var(--good); background: #eef8f1; }
+.result-band[data-correct="false"] { color: var(--bad); background: #fcf0f2; }
+.result-band .verdict { font-weight: 750; font-size: 1.05rem; padding: 0; background: none; box-shadow: none; }
+.result-band .picked, .result-band .hint { color: var(--ink); font-size: .95rem; }
+.lesson .why.lead { margin-top: 16px; color: var(--ink); }
+.lesson .why.after { margin-top: 24px; color: var(--ink); }
+.lesson > #activity > .compare { margin-top: 16px; }
 .recap h3, .evidence h3 { margin: 0; font-size: .85rem; color: var(--ink-2); }
+.recap .asked { color: var(--ink-2); font-size: .9rem; }
+.compare { display: grid; gap: 12px; }
+.compare > div { display: grid; gap: 8px; padding: 12px 14px; background: var(--sheet); border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line); }
+.compare h4 { margin: 0; font-size: .8rem; color: var(--ink-2); }
+.compare .typed { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .85rem; color: var(--ink); white-space: pre-wrap; }
+.compare .actual .trace [data-kind="run"] { background: var(--page); }
+/* Step-by-step replay of the recorded run (QA choice A): code lines, the log and the step control in one frame.
+   The step control is outlined so "전이 문제 풀기" stays the only filled action. */
+.compare > .replay { display: grid; gap: 8px; padding: 12px 14px; background: var(--page); border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line); }
+.replay .explanation { min-height: 3.2em; color: var(--ink); font-size: .9rem; }
+.replay .code { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.replay .code li { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; padding: 4px 10px;
+  border-radius: 8px; background: var(--sheet); box-shadow: inset 0 0 0 1px transparent; color: var(--ink); }
+.replay .code li[aria-current] { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); color: var(--accent-ink); }
+.replay .code code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .85rem; white-space: pre; }
+.replay .marker { flex: none; font-size: .8rem; font-weight: 700; }
+.replay .trace { margin: 0; }
+.replay-step { width: 100%; min-height: 48px; margin-top: 4px; }
+.recap .why { color: var(--ink); }
+.question code, .asked code, .why code, .explanation code { padding: 1px 6px; border-radius: 6px; background: var(--accent-soft); color: var(--accent-ink);
+  font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .88em; font-weight: 650; }
 .verdict { justify-self: start; display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; font-weight: 700; font-size: .9rem; background: var(--sheet); }
 .verdict[data-correct="true"] { color: var(--good); box-shadow: inset 0 0 0 2px var(--good); }
 .verdict[data-correct="false"] { color: var(--bad); box-shadow: inset 0 0 0 2px var(--bad); }
@@ -101,7 +136,9 @@ button.secondary { border: 0; background: var(--sheet); color: var(--ink-2); box
 .trace { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; list-style: none; margin: 4px 0 0; padding: 0;
   font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .85rem; }
 .trace li { position: relative; padding: 4px 10px; border-radius: 8px; background: var(--sheet); box-shadow: inset 0 0 0 1px var(--line); }
-.trace li + li::before { content: ""; position: absolute; left: -16px; top: 50%; width: 16px; height: 2px; background: var(--line); }
+/* An arrow, not a bare line: when the track wraps, the next row still reads as a continuation. */
+.trace li + li::before { content: "→"; position: absolute; left: -15px; top: 50%; transform: translateY(-50%); color: var(--ink-2);
+  font-size: .8rem; line-height: 1; }
 .trace [data-kind="pause"] { box-shadow: inset 0 0 0 1px var(--bad); color: var(--bad); }
 .trace [data-kind="resume"] { box-shadow: inset 0 0 0 1px var(--good); color: var(--good); }
 .trace [data-kind="rerun"] { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); color: var(--accent-ink); font-weight: 700; }
@@ -116,6 +153,7 @@ button.secondary { border: 0; background: var(--sheet); color: var(--ink-2); box
 .evidence ul { margin: 4px 0 0; padding: 12px 16px 12px 2rem; background: var(--page); border-radius: 12px; }
 .evidence li + li { margin-top: 12px; }
 .evidence .source { font-weight: 650; color: var(--ink); }
+.evidence .rev { color: var(--ink-2); font-size: .8rem; }
 .evidence .excerpt { margin: 8px 0 0; padding: 8px 12px; border-left: 3px solid var(--accent); background: var(--sheet);
   border-radius: 0 8px 8px 0; color: var(--ink); white-space: pre-wrap; }
 p.evidence { margin-top: 24px; }
