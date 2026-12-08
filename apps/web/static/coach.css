@@ -104,6 +104,7 @@ button.secondary { border: 0; background: var(--sheet); color: var(--ink-2); box
 .result-band .verdict { font-weight: 750; font-size: 1.05rem; padding: 0; background: none; box-shadow: none; }
 .result-band .picked, .result-band .hint { color: var(--ink); font-size: .95rem; }
 .lesson .why.lead { margin-top: 16px; color: var(--ink); }
+.lesson .why.after { margin-top: 24px; color: var(--ink); }
 .lesson > #activity > .compare { margin-top: 16px; }
 .recap h3, .evidence h3 { margin: 0; font-size: .85rem; color: var(--ink-2); }
 .recap .asked { color: var(--ink-2); font-size: .9rem; }
@@ -112,8 +113,20 @@ button.secondary { border: 0; background: var(--sheet); color: var(--ink-2); box
 .compare h4 { margin: 0; font-size: .8rem; color: var(--ink-2); }
 .compare .typed { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .85rem; color: var(--ink); white-space: pre-wrap; }
 .compare .actual .trace [data-kind="run"] { background: var(--page); }
+/* Step-by-step replay of the recorded run (QA choice A): code lines, the log and the step control in one frame.
+   The step control is outlined so "전이 문제 풀기" stays the only filled action. */
+.compare > .replay { display: grid; gap: 8px; padding: 12px 14px; background: var(--page); border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line); }
+.replay .explanation { min-height: 3.2em; color: var(--ink); font-size: .9rem; }
+.replay .code { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.replay .code li { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; padding: 4px 10px;
+  border-radius: 8px; background: var(--sheet); box-shadow: inset 0 0 0 1px transparent; color: var(--ink); }
+.replay .code li[aria-current] { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); color: var(--accent-ink); }
+.replay .code code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .85rem; white-space: pre; }
+.replay .marker { flex: none; font-size: .8rem; font-weight: 700; }
+.replay .trace { margin: 0; }
+.replay-step { width: 100%; min-height: 48px; margin-top: 4px; }
 .recap .why { color: var(--ink); }
-.question code, .asked code, .why code { padding: 1px 6px; border-radius: 6px; background: var(--accent-soft); color: var(--accent-ink);
+.question code, .asked code, .why code, .explanation code { padding: 1px 6px; border-radius: 6px; background: var(--accent-soft); color: var(--accent-ink);
   font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: .88em; font-weight: 650; }
 .verdict { justify-self: start; display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; font-weight: 700; font-size: .9rem; background: var(--sheet); }
 .verdict[data-correct="true"] { color: var(--good); box-shadow: inset 0 0 0 2px var(--good); }

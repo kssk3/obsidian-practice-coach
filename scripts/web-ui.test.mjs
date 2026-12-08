@@ -155,6 +155,82 @@ test("the quiz preselects no answer and keeps submit disabled, with a reason, un
   }
 });
 
+test("changing quiz questions requires a fresh answer for the new question", async (t) => {
+  if (skip) return t.skip("Chrome not found");
+  for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+    const { page, state } = await open(viewport);
+    await page.goto(origin);
+    await page.waitForSelector("input[name=answer]");
+    await settle(page);
+
+    await page.check("input[name=answer][value=wrong]");
+    state.plan.push({ body: { code: "ATTEMPT_RECORDED" } });
+    const submit = page.locator("form button[type=submit]");
+    await submit.click();
+    await settle(page);
+    assert.equal(state.posts.length, 1);
+    assert.equal(state.posts[0].exerciseId, "q-before");
+    assert.equal(state.posts[0].answerOption, "wrong");
+
+    await page.check("input[name=preference][value=actions]");
+    assert.ok(await page.locator("input[name=answer][value=wrong]").isChecked(), "해설 보기 방식만 바꾸면 답 유지");
+    await page.check("input[name=exercise][value=q-resume]");
+    const switched = await submitState(page);
+    const m = await page.evaluate(measure);
+    assert.equal(m.checkedAnswers, 0, `${viewport.width}px: 다른 문항에는 이전 답을 표시하지 않음`);
+    assert.equal(switched.disabled, true, "새 답 선택 전 제출 비활성");
+    assert.match(switched.status, /내 답변을 고르면 제출할 수 있어요/);
+    assertRules(m, `문항 전환 ${viewport.width}px`);
+    await submit.evaluate((button) => button.click());
+    assert.equal(state.posts.length, 1, "다른 문항만 골라도 시도를 추가하지 않음");
+
+    await page.check("input[name=exercise][value=q-before]");
+    assert.equal(await page.locator("input[name=answer]:checked").count(), 0, "돌아와도 다시 답을 선택");
+    assert.equal(await submit.isDisabled(), true);
+    await page.check("input[name=exercise][value=q-resume]");
+    await page.check("input[name=answer][value=correct]");
+    assert.equal(await submit.isEnabled(), true, "새 문항에서 답을 고르면 제출 활성");
+    state.plan.push({ body: { code: "ATTEMPT_RECORDED" } });
+    await submit.click();
+    await settle(page);
+    assert.equal(state.posts.length, 2);
+    assert.equal(state.posts[1].exerciseId, "q-resume");
+    assert.equal(state.posts[1].answerOption, "correct");
+
+    t.diagnostic(JSON.stringify({
+      viewport, ...switched, checkedAnswers: m.checkedAnswers, statusGap: m.statusGap,
+      primaryBottom: m.primaryBottom, lowContrast: m.lowContrast.length, smallTargets: m.smallTargets.length,
+      posts: state.posts.map(({ exerciseId, answerOption }) => ({ exerciseId, answerOption })),
+    }));
+    await page.close();
+  }
+});
+
+test("a failed quiz send keeps the same question and answer and retries with the same attempt ID", async (t) => {
+  if (skip) return t.skip("Chrome not found");
+  const { page, state } = await open();
+  await page.goto(origin);
+  await page.waitForSelector("input[name=answer]");
+  await settle(page);
+  await page.check("input[name=exercise][value=q-resume]");
+  await page.check("input[name=answer][value=wrong]");
+  state.plan.push({ abort: true });
+  const submit = page.locator("form button[type=submit]");
+  await submit.click();
+  await settle(page);
+  assert.ok(await page.locator("input[name=exercise][value=q-resume]").isChecked());
+  assert.ok(await page.locator("input[name=answer][value=wrong]").isChecked());
+  assert.match(await submit.textContent(), /^다시 시도/);
+  assert.match((await submitState(page)).status, /입력은 그대로 있어요/);
+  state.plan.push({ body: { code: "ATTEMPT_RECORDED" } });
+  await submit.click();
+  await settle(page);
+  assert.equal(state.posts.length, 2);
+  assert.ok(state.posts[0].attemptId);
+  assert.deepEqual(state.posts[1], state.posts[0], "같은 문항의 재시도는 같은 답과 ID를 보냄");
+  await page.close();
+});
+
 test("a full practice shows feedback first, then the transfer question, then the verdict above the decision", async (t) => {
   if (skip) return t.skip("Chrome not found");
   const { page, state } = await open();
@@ -182,7 +258,7 @@ test("a full practice shows feedback first, then the transfer question, then the
   assert.equal(await page.locator("input[name=transfer]").count(), 0, "피드백 화면에는 다음 질문이 아직 없음");
   assert.equal(await page.locator("[aria-current=step]").textContent(), "2예측", "피드백은 2단계에 속함");
   assert.equal(await page.locator(".compare .typed").textContent(), "setup → before → after → export", "내 예측과 실제 로그를 나란히 표시");
-  assert.equal(await page.locator(".compare .trace [data-kind=rerun]").count(), 1, "다시 실행된 로그 표시");
+  assert.equal(await page.locator(".compare .replay .trace [data-kind=rerun]").count(), 0, "재생은 중단 시점 로그에서 시작");
   await page.click(".evidence summary");
   assert.equal((await page.evaluate(measure)).excerpts, 1, "예측 뒤에는 발췌 표시");
 
@@ -255,6 +331,101 @@ test("on a phone the feedback, the transfer question and the decision keep their
   await settle(page);
   assertRules(await page.evaluate(measure), "모바일 저장 결정");
   await page.close();
+});
+
+/** The step-by-step replay as the learner sees it: current code line, its marker, the log so far, the button label. */
+const replayState = (page) => page.evaluate(() => {
+  const box = document.querySelector(".replay");
+  if (!box) return null;
+  const line = box.querySelector(".code li[aria-current]");
+  return {
+    line: line?.querySelector("code")?.textContent ?? null,
+    marker: line?.querySelector(".marker")?.textContent ?? null,
+    log: [...box.querySelectorAll(".trace li")].map((item) => item.textContent.replace(/\s+/g, " ").trim()),
+    action: box.querySelector("button")?.textContent ?? null,
+    message: box.querySelector(".explanation")?.textContent ?? null,
+    focused: document.activeElement === box.querySelector("button"),
+  };
+});
+
+test("the prediction result replays the recorded run step by step, by keyboard, then moves on", async (t) => {
+  if (skip) return t.skip("Chrome not found");
+  // The wording the sample worker really sends (packages/workers/src/sample-draft.ts): the short mock text hid an overflow.
+  const real = {
+    ...cards.transfer,
+    question: "준비 노드는 `setup`, 승인 노드는 interrupt() 전에 `before`·재개 뒤에 `after`, 내보내기 노드는 `export`를 남깁니다. 승인하고 재개하면 로그가 어떤 순서로 찍힐까요?",
+    explanation: "재개하면 멈췄던 승인 노드가 처음부터 다시 실행되므로 `before`가 두 번 찍힙니다. 이미 끝난 준비 노드는 다시 실행되지 않습니다. 한 번만 실행해야 하는 처리는 승인 뒤의 별도 노드로 옮기고, 재시도해도 중복되지 않게 만드세요.",
+  };
+  for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+    const { page, state } = await open(viewport);
+    state.plan.push({ body: { code: "COACHING_READY", card: { ...real, revision: 1, phase: "prediction" } } });
+    await page.goto(origin);
+    await page.waitForSelector("textarea");
+    await settle(page);
+    state.plan.push({ body: { code: "PREDICTION_RECORDED", card: real } });
+    await page.fill("textarea", "setup → before → after → export");
+    await page.click("form button[type=submit]");
+    await page.waitForSelector(".replay");
+    await settle(page);
+    const scene = `단계별 실행 ${viewport.width}px`;
+    assertRules(await page.evaluate(measure), scene);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0, `${scene}: 가로 넘침`);
+    assert.equal(await page.locator(".mine .typed").textContent(), "setup → before → after → export", "내 예측 유지");
+
+    // The approved demo says this is a recorded synthetic run, not a live approval; the phone hides the app subtitle.
+    const region = page.getByRole("region", { name: "합성 기록 재생 · 승인 노드" });
+    assert.equal(await region.count(), 1, `${scene}: 재생 영역 이름에 합성 기록 재생과 승인 노드`);
+    assert.ok(await region.locator("#replay-title").isVisible(), `${scene}: 재생 제목이 화면에 보임`);
+    const start = await replayState(page);
+    assert.match(start.line, /interrupt\("approve"\)/, "중단 줄에서 시작");
+    assert.equal(start.marker, "멈춘 줄");
+    assert.deepEqual(start.log, ["setup", "before"], "중단 시점 로그");
+
+    // Keyboard: Tab reaches the replay control, Enter resumes, focus stays on it.
+    await page.locator(".replay button").focus();
+    await page.keyboard.press("Enter");
+    const resumed = await replayState(page);
+    assert.match(resumed.line, /log\("before"\)/, "재개하면 같은 노드의 첫 줄로 돌아감");
+    assert.equal(resumed.marker, "재개된 줄");
+    assert.deepEqual(resumed.log, ["setup", "before", "↻ before (재실행)"], "두 번째 before가 색 외 표기와 함께 생김");
+    assert.ok(resumed.focused, "조작 뒤 초점 유지");
+    assertRules(await page.evaluate(measure), `${scene} 재개 직후`);
+    assert.match(await page.locator(".why").textContent(), /두 번 찍힙니다/, "전체 해설도 같은 화면에 남음");
+
+    await page.keyboard.press("Enter");
+    assert.deepEqual((await replayState(page)).log.at(-1), "after");
+    await page.keyboard.press("Enter");
+    const done = await replayState(page);
+    assert.deepEqual(done.log, ["setup", "before", "↻ before (재실행)", "after", "export"]);
+    assert.equal(done.action, "처음부터 다시 보기");
+    await page.keyboard.press("Enter");
+    const reset = await replayState(page);
+    assert.match(reset.line, /interrupt\("approve"\)/, "초기화하면 다시 중단 줄");
+    assert.deepEqual(reset.log, ["setup", "before"]);
+    assert.equal(state.posts.length, 1, "재생은 서버에 아무것도 보내지 않음");
+
+    await page.click("button:has-text('전이 문제 풀기')");
+    await page.waitForSelector("input[name=transfer]");
+    assertRules(await page.evaluate(measure), `${scene} 전이 문제`);
+    await page.close();
+  }
+});
+
+test("a card whose log is not the recorded example keeps the plain log and guesses no pause or resume line", async (t) => {
+  if (skip) return t.skip("Chrome not found");
+  const other = { ...cards.transfer, expectedTrace: ["setup", "before", "after"] };
+  const bare = { ...cards.transfer, expectedTrace: undefined };
+  for (const card of [other, bare]) {
+    const { page, state } = await open({ width: 390, height: 844 });
+    state.plan.push({ body: { code: "COACHING_READY", card } });
+    await page.goto(origin);
+    await page.waitForSelector("button:has-text('전이 문제 풀기')");
+    await settle(page);
+    assert.equal(await page.locator(".replay").count(), 0, "기록과 다른 카드는 재생하지 않음");
+    assert.equal(await page.locator(".compare .trace li").count(), card.expectedTrace?.length ?? 0, "기존 로그 표시 유지");
+    assertRules(await page.evaluate(measure), "재생 없는 예측 결과");
+    await page.close();
+  }
 });
 
 test("a failed send keeps the answer and the retry reuses the same command ID", async (t) => {

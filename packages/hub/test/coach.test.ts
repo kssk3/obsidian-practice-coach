@@ -29,6 +29,7 @@ function setup(filename = ":memory:", write: ExportWorker = () => ({ filename: "
   const database = openStore(filename);
   let calls = 0;
   const coach = createCoach({
+    draftOwner: { pid: process.pid, isRunning: () => true },
     store: database.store,
     draft: () => { calls += 1; return sample; },
     exportCard: write,
@@ -36,41 +37,41 @@ function setup(filename = ":memory:", write: ExportWorker = () => ({ filename: "
   return { coach, close: database.close, calls: () => calls };
 }
 
-test("qualifies only a second distinct exercise with the same unresolved misconception", (t) => {
+test("qualifies only a second distinct exercise with the same unresolved misconception", async (t) => {
   const { coach, close, calls } = setup();
   t.after(close);
 
-  const first = coach.submit(attempt("a1"));
+  const first = await coach.submit(attempt("a1"));
   assert.equal(first.code, "ATTEMPT_RECORDED");
-  assert.deepEqual(coach.submit(attempt("a1")), first);
-  assert.equal(coach.submit(attempt("a1", "q-resume")).code, "ATTEMPT_CONFLICT");
-  assert.equal(coach.submit(attempt("a2")).card, undefined);
-  assert.equal(coach.submit(attempt("a3", "q-resume", "other")).card, undefined);
+  assert.deepEqual(await coach.submit(attempt("a1")), first);
+  assert.equal((await coach.submit(attempt("a1", "q-resume"))).code, "ATTEMPT_CONFLICT");
+  assert.equal((await coach.submit(attempt("a2"))).card, undefined);
+  assert.equal((await coach.submit(attempt("a3", "q-resume", "other"))).card, undefined);
   assert.equal(calls(), 0);
 
-  const opened = coach.submit(attempt("a4", "q-resume"));
+  const opened = await coach.submit(attempt("a4", "q-resume"));
   assert.equal(opened.code, "COACHING_READY");
   assert.equal(card(opened).phase, "prediction");
-  assert.deepEqual(coach.submit(attempt("a4", "q-resume")), opened);
-  assert.equal(coach.submit(attempt("a5", "q-resume")).card, undefined);
+  assert.deepEqual(await coach.submit(attempt("a4", "q-resume")), opened);
+  assert.equal((await coach.submit(attempt("a5", "q-resume"))).card, undefined);
   assert.equal(calls(), 1);
 });
 
-test("a correct answer resets the unresolved misconception window", (t) => {
+test("a correct answer resets the unresolved misconception window", async (t) => {
   const { coach, close, calls } = setup();
   t.after(close);
-  coach.submit(attempt("a1"));
-  coach.submit(attempt("a2", "q-resume", "correct"));
-  assert.equal(coach.submit(attempt("a3", "q-resume")).card, undefined);
+  await coach.submit(attempt("a1"));
+  await coach.submit(attempt("a2", "q-resume", "correct"));
+  assert.equal((await coach.submit(attempt("a3", "q-resume"))).card, undefined);
   assert.equal(calls(), 0);
-  assert.equal(coach.submit(attempt("a4")).code, "COACHING_READY");
+  assert.equal((await coach.submit(attempt("a4"))).code, "COACHING_READY");
 });
 
-test("shows explanations only after prediction and keeps approval tied to the current revision", (t) => {
+test("shows explanations only after prediction and keeps approval tied to the current revision", async (t) => {
   const { coach, close } = setup();
   t.after(close);
-  coach.submit(attempt("a1"));
-  const initial = card(coach.submit(attempt("a2", "q-resume")));
+  await coach.submit(attempt("a1"));
+  const initial = card(await coach.submit(attempt("a2", "q-resume")));
   assert.equal(initial.explanation, undefined);
   assert.equal(card(coach.status(initial.draftId)).expectedTrace, undefined);
   assert.equal(initial.transferQuestion, undefined);
@@ -88,11 +89,11 @@ test("shows explanations only after prediction and keeps approval tied to the cu
   assert.equal(coach.act({ ...predict, commandId: "stale", action: "transfer" }).code, "STALE_COMMAND");
 });
 
-test("successful transfer clears eligibility and the same card remains eligible for approval", (t) => {
+test("successful transfer clears eligibility and the same card remains eligible for approval", async (t) => {
   const { coach, close, calls } = setup();
   t.after(close);
-  coach.submit(attempt("a1"));
-  const initial = card(coach.submit(attempt("a2", "q-resume")));
+  await coach.submit(attempt("a1"));
+  const initial = card(await coach.submit(attempt("a2", "q-resume")));
   const predicted = card(coach.act({
     commandId: "p", draftId: initial.draftId, revision: initial.revision, action: "predict", answer: "before",
   }));
@@ -100,22 +101,22 @@ test("successful transfer clears eligibility and the same card remains eligible 
     commandId: "t", draftId: initial.draftId, revision: predicted.revision, action: "transfer", answer: " AFTER APPROVAL ",
   }));
   assert.equal(transferred.transferCorrect, true);
-  assert.equal(coach.submit(attempt("a3")).card, undefined);
+  assert.equal((await coach.submit(attempt("a3"))).card, undefined);
   assert.equal(calls(), 1);
   const approved = coach.act({
     commandId: "approve", draftId: initial.draftId, revision: transferred.revision, action: "approve",
   });
   assert.equal(card(approved).phase, "exported");
-  assert.equal(coach.submit(attempt("a4", "q-resume")).code, "COACHING_READY");
+  assert.equal((await coach.submit(attempt("a4", "q-resume"))).code, "COACHING_READY");
 });
 
-test("a reopened draft without choices keeps legacy answer normalization", (t) => {
+test("a reopened draft without choices keeps legacy answer normalization", async (t) => {
   const directory = mkdtempSync(join(tmpdir(), "practice-coach-legacy-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const filename = join(directory, "coach.sqlite");
   const previous = setup(filename);
-  previous.coach.submit(attempt("old-1"));
-  const initial = card(previous.coach.submit(attempt("old-2", "q-resume")));
+  await previous.coach.submit(attempt("old-1"));
+  const initial = card(await previous.coach.submit(attempt("old-2", "q-resume")));
   const predicted = card(previous.coach.act({
     commandId: "predict", draftId: initial.draftId, revision: initial.revision, action: "predict", answer: "before",
   }));
@@ -131,7 +132,7 @@ test("a reopened draft without choices keeps legacy answer normalization", (t) =
   assert.equal(card(result).phase, "approval");
 });
 
-test("same approval resumes an interrupted export after reopening the SQLite store", (t) => {
+test("same approval resumes an interrupted export after reopening the SQLite store", async (t) => {
   const directory = mkdtempSync(join(tmpdir(), "practice-coach-recovery-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const filename = join(directory, "coach.sqlite");
@@ -140,8 +141,8 @@ test("same approval resumes an interrupted export after reopening the SQLite sto
     writeFileSync(vault, markdown, { flag: "wx" });
     throw new Error("simulated interruption after publishing the file");
   });
-  first.coach.submit(attempt("a1"));
-  const initial = card(first.coach.submit(attempt("a2", "q-resume")));
+  await first.coach.submit(attempt("a1"));
+  const initial = card(await first.coach.submit(attempt("a2", "q-resume")));
   const predicted = card(first.coach.act({
     commandId: "p", draftId: initial.draftId, revision: initial.revision, action: "predict", answer: "before",
   }));
@@ -166,7 +167,7 @@ test("same approval resumes an interrupted export after reopening the SQLite sto
   assert.deepEqual(readdirSync(directory).filter((file) => file.endsWith(".md")), ["note.md"]);
 });
 
-test("a second SQLite writer cannot reserve another draft while the worker handles the first", (t) => {
+test("a second SQLite writer cannot reserve another draft while the worker handles the first", async (t) => {
   const directory = mkdtempSync(join(tmpdir(), "practice-coach-reserve-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const filename = join(directory, "coach.sqlite");
@@ -175,25 +176,27 @@ test("a second SQLite writer cannot reserve another draft while the worker handl
   t.after(() => { first.close(); second.close(); });
   let secondDecision: Result | undefined;
   const coach = createCoach({
+    draftOwner: { pid: process.pid, isRunning: () => true },
     store: first.store,
-    draft: () => {
-      secondDecision = second.coach.submit(attempt("a3", "q-resume"));
+    draft: async () => {
+      secondDecision = await second.coach.submit(attempt("a3", "q-resume"));
       return sample;
     },
     exportCard: () => ({ filename: "note.md" }),
   });
 
-  coach.submit(attempt("a1"));
-  assert.equal(coach.submit(attempt("a2", "q-resume")).code, "COACHING_READY");
+  await coach.submit(attempt("a1"));
+  assert.equal((await coach.submit(attempt("a2", "q-resume"))).code, "COACHING_READY");
   assert.equal(secondDecision?.code, "ATTEMPT_RECORDED");
   assert.equal(second.calls(), 0);
 });
 
-test("ambiguous draft work is recorded without running the worker twice", (t) => {
+test("ambiguous draft work is recorded without running the worker twice", async (t) => {
   const database = openStore(":memory:");
   t.after(database.close);
   let calls = 0;
   const { submit } = createCoach({
+    draftOwner: { pid: process.pid, isRunning: () => true },
     store: database.store,
     draft: () => {
       calls += 1;
@@ -201,14 +204,14 @@ test("ambiguous draft work is recorded without running the worker twice", (t) =>
     },
     exportCard: () => ({ filename: "unexpected.md" }),
   });
-  submit(attempt("a1"));
+  await submit(attempt("a1"));
   const eligible = attempt("a2", "q-resume");
-  assert.equal(submit(eligible).code, "COACHING_INTERRUPTED");
-  assert.equal(submit(eligible).code, "COACHING_INTERRUPTED");
+  assert.equal((await submit(eligible)).code, "COACHING_INTERRUPTED");
+  assert.equal((await submit(eligible)).code, "COACHING_INTERRUPTED");
   assert.equal(calls, 1);
 });
 
-test("a correct answer committed by another writer cancels a still-pending draft", (t) => {
+test("a correct answer committed by another writer cancels a still-pending draft", async (t) => {
   const directory = mkdtempSync(join(tmpdir(), "practice-coach-cancel-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const filename = join(directory, "coach.sqlite");
@@ -216,44 +219,105 @@ test("a correct answer committed by another writer cancels a still-pending draft
   const second = setup(filename);
   t.after(() => { first.close(); second.close(); });
   const coach = createCoach({
+    draftOwner: { pid: process.pid, isRunning: () => true },
     store: first.store,
-    draft: () => {
-      second.coach.submit(attempt("correct", "q-resume", "correct"));
+    draft: async () => {
+      await second.coach.submit(attempt("correct", "q-resume", "correct"));
       return sample;
     },
     exportCard: () => ({ filename: "note.md" }),
   });
 
-  coach.submit(attempt("a1"));
+  await coach.submit(attempt("a1"));
   const eligible = attempt("a2", "q-resume");
-  const decision = coach.submit(eligible);
+  const decision = await coach.submit(eligible);
   assert.equal(decision.code, "COACHING_CANCELLED");
   assert.equal(decision.card, undefined);
-  assert.deepEqual(coach.submit(eligible), decision);
+  assert.deepEqual(await coach.submit(eligible), decision);
   assert.deepEqual(coach.status(), { code: "NO_PRACTICE" });
 });
 
-test("holds the run when the worker cannot provide evidence", (t) => {
+test("holds the run when the worker cannot provide evidence", async (t) => {
   const database = openStore(":memory:");
   t.after(database.close);
   const coach = createCoach({
+    draftOwner: { pid: process.pid, isRunning: () => true },
     store: database.store,
     draft: () => ({ ...sample, evidence: [] }),
     exportCard: () => { throw new Error("an unsupported draft must not export"); },
   });
 
-  coach.submit(attempt("a1"));
-  const decision = coach.submit(attempt("a2", "q-resume"));
+  await coach.submit(attempt("a1"));
+  const decision = await coach.submit(attempt("a2", "q-resume"));
   assert.deepEqual(decision, { code: "EVIDENCE_UNAVAILABLE" });
   assert.equal(coach.status().card, undefined);
 });
 
-test("rejecting a current card does not write a file or permit a later opposite decision", (t) => {
+test("a repeated recovery revision cannot restart interrupted work or publish an ungrounded draft", async (t) => {
+  const database = openStore(":memory:");
+  t.after(database.close);
+  let calls = 0;
+  const coach = createCoach({
+    store: database.store, exportCard: () => { throw new Error("no export allowed"); },
+    draftOwner: { pid: process.pid, isRunning: () => true },
+    draft: () => {
+      calls += 1;
+      if (calls < 3) throw new Error("synthetic interruption");
+      return null;
+    },
+  });
+  await coach.submit(attempt("first"));
+  assert.deepEqual(await coach.submit(attempt("eligible", "q-resume")), { code: "COACHING_INTERRUPTED" });
+  const pending = coach.attemptStatus("eligible").recovery;
+  assert.ok(pending);
+  assert.deepEqual(await coach.retryDraft(pending), { code: "COACHING_INTERRUPTED" });
+  assert.deepEqual(await coach.retryDraft(pending), { code: "STALE_DRAFT_RETRY" });
+  assert.equal(calls, 2);
+  const next = coach.attemptStatus("eligible").recovery;
+  assert.ok(next);
+  assert.notEqual(next.revision, pending.revision);
+  assert.deepEqual(await coach.retryDraft(next), { code: "EVIDENCE_UNAVAILABLE" });
+  assert.deepEqual(await coach.retryDraft(next), { code: "EVIDENCE_UNAVAILABLE" });
+  assert.deepEqual(coach.attemptStatus("eligible"), { code: "EVIDENCE_UNAVAILABLE" });
+  assert.equal(calls, 3);
+  assert.deepEqual(coach.status(), { code: "NO_PRACTICE" });
+});
+
+test("recovery will not attach orphaned or superseded work to a newer episode", async (t) => {
+  const database = openStore(":memory:");
+  t.after(database.close);
+  database.store.update((state) => {
+    state.attempts.push({
+      id: "legacy", fingerprint: JSON.stringify(["q-resume", "v1", "wrong", "trace"]),
+      result: { code: "COACHING_PENDING" },
+    });
+  });
+  let calls = 0;
+  const coach = createCoach({
+    store: database.store, exportCard: () => { throw new Error("no export allowed"); },
+    draftOwner: { pid: process.pid, isRunning: () => true },
+    draft: () => { calls += 1; throw new Error("synthetic interruption"); },
+  });
+  assert.deepEqual(coach.attemptStatus("legacy"), { code: "DRAFT_RECOVERY_UNAVAILABLE" });
+  assert.deepEqual(await coach.retryDraft({ attemptId: "legacy", revision: 1 }), { code: "DRAFT_RECOVERY_UNAVAILABLE" });
+  await coach.submit(attempt("first"));
+  await coach.submit(attempt("eligible", "q-resume"));
+  const snapshot = coach.attemptStatus("eligible").recovery;
+  assert.ok(snapshot);
+  await coach.submit(attempt("correct", "q-resume", "correct"));
+  await coach.submit(attempt("new-episode"));
+  assert.deepEqual(coach.attemptStatus("eligible"), { code: "COACHING_CANCELLED" });
+  assert.deepEqual(await coach.retryDraft(snapshot), { code: "COACHING_CANCELLED" });
+  assert.equal(calls, 1);
+  assert.deepEqual(coach.status(), { code: "NO_PRACTICE" });
+});
+
+test("rejecting a current card does not write a file or permit a later opposite decision", async (t) => {
   let writes = 0;
   const { coach, close } = setup(":memory:", () => { writes += 1; return { filename: "note.md" }; });
   t.after(close);
-  coach.submit(attempt("a1"));
-  const offered = card(coach.submit(attempt("a2", "q-resume")));
+  await coach.submit(attempt("a1"));
+  const offered = card(await coach.submit(attempt("a2", "q-resume")));
   const predicted = card(coach.act({
     commandId: "p", draftId: offered.draftId, revision: offered.revision, action: "predict", answer: "before",
   }));
@@ -269,7 +333,7 @@ test("rejecting a current card does not write a file or permit a later opposite 
   assert.equal(writes, 0);
 });
 
-test("fresh caller recovers a saved approval using the public draft revision after restart", (t) => {
+test("fresh caller recovers a saved approval using the public draft revision after restart", async (t) => {
   const directory = mkdtempSync(join(tmpdir(), "practice-coach-fresh-retry-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const database = join(directory, "coach.sqlite");
@@ -279,8 +343,8 @@ test("fresh caller recovers a saved approval using the public draft revision aft
     throw new Error("lost acknowledgment");
   });
   try {
-    first.coach.submit(attempt("a1"));
-    const offered = card(first.coach.submit(attempt("a2", "q-resume")));
+    await first.coach.submit(attempt("a1"));
+    const offered = card(await first.coach.submit(attempt("a2", "q-resume")));
     const predicted = card(first.coach.act({
       commandId: "p", draftId: offered.draftId, revision: offered.revision, action: "predict", answer: "before",
     }));

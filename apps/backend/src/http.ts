@@ -2,10 +2,12 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import Fastify from "fastify";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import type { Attempt, Command, Evidence, Result } from "../../../packages/contracts/src/index.js";
+import type { Attempt, Command, DraftRecovery, Evidence, Result } from "../../../packages/contracts/src/index.js";
 
 interface CoachPort {
-  submit(attempt: Attempt): Result;
+  submit(attempt: Attempt): Result | Promise<Result>;
+  attemptStatus(attemptId: string): Result;
+  retryDraft(recovery: DraftRecovery): Promise<Result>;
   act(command: Command): Result;
   retryExport(draftId: string, revision: number): Result;
   status(draftId?: string): Result;
@@ -39,6 +41,8 @@ const commandSchema = z.discriminatedUnion("action", [
   z.strictObject({ ...commandFields, action: z.literal("reject") }),
 ]);
 const statusSchema = z.strictObject({ draftId: id.optional() });
+const attemptStatusSchema = z.strictObject({ attemptId: id });
+const retryDraftSchema = z.strictObject({ attemptId: id, revision: z.number().int().min(1) });
 const retryExportSchema = z.strictObject({ draftId: id, revision: z.number().int().min(1) });
 const publicAsset = { config: { publicAsset: true } };
 const csp = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; " +
@@ -120,7 +124,19 @@ export function createHttpApp(options: HttpOptions) {
     const parsed = attemptSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ code: "invalid_request" });
     const { preference, ...fields } = parsed.data;
-    const result = options.coach.submit(preference ? { ...fields, preference } : fields);
+    const result = await options.coach.submit(preference ? { ...fields, preference } : fields);
+    return reply.code(resultStatus(result.code)).send(publicResult(result, options.resolveExcerpt));
+  });
+  app.get("/api/draft-recovery", async (request, reply) => {
+    const parsed = attemptStatusSchema.safeParse(request.query);
+    if (!parsed.success) return reply.code(400).send({ code: "invalid_request" });
+    const result = options.coach.attemptStatus(parsed.data.attemptId);
+    return reply.code(resultStatus(result.code)).send(publicResult(result, options.resolveExcerpt));
+  });
+  app.post("/api/draft-recovery", async (request, reply) => {
+    const parsed = retryDraftSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ code: "invalid_request" });
+    const result = await options.coach.retryDraft(parsed.data);
     return reply.code(resultStatus(result.code)).send(publicResult(result, options.resolveExcerpt));
   });
   app.post("/api/commands", async (request, reply) => {
@@ -147,14 +163,14 @@ function sameSecret(actual: FastifyRequest["headers"]["authorization"], expected
 
 function resultStatus(code: string): number {
   if (code === "INVALID_ATTEMPT" || code === "INVALID_COMMAND") return 400;
-  if (code === "PRACTICE_NOT_FOUND") return 404;
+  if (code === "PRACTICE_NOT_FOUND" || code === "ATTEMPT_NOT_FOUND") return 404;
   if (code === "ATTEMPT_CONFLICT" || code === "COMMAND_CONFLICT" ||
-    code === "STALE_COMMAND" || code === "EXPORT_CONFLICT") return 409;
+    code === "STALE_COMMAND" || code === "STALE_DRAFT_RETRY" || code === "EXPORT_CONFLICT") return 409;
   return 200;
 }
 
-function publicResult({ code, card }: Result, resolveExcerpt: ExcerptResolver | undefined): Result {
-  if (!card) return { code };
+function publicResult({ code, card, recovery }: Result, resolveExcerpt: ExcerptResolver | undefined): Result {
+  if (!card) return recovery ? { code, recovery: { attemptId: recovery.attemptId, revision: recovery.revision } } : { code };
   const { draftId, revision, phase, question } = card;
   const evidence = card.evidence.map(({ citationId, heading, revision }) => {
     const citation = { citationId, heading, revision };

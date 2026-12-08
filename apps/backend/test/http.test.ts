@@ -17,6 +17,8 @@ function setup(serverOrigin = origin, onAuthDenied?: (reason: string) => void) {
     ...(onAuthDenied ? { onAuthDenied } : {}),
     coach: {
       submit: () => { writes++; return { code: "recorded" }; },
+      attemptStatus: () => ({ code: "unused" }),
+      retryDraft: async () => ({ code: "unused" }),
       act: () => { writes++; return { code: "recorded" }; },
       retryExport: (draftId: string, revision: number) => ({ code: `restored-${draftId}-${revision}` }),
       status: () => ({
@@ -89,6 +91,42 @@ test("connecting two ports in one browser keeps each coach session usable", asyn
   assert.equal((await submit(second)).statusCode, 200);
   assert.equal(first.writes(), 2);
   assert.equal(second.writes(), 1);
+});
+
+test("a draft recovery request requires a writer and passes the original attempt and revision", async (t) => {
+  const recoveries: { attemptId: string; revision: number }[] = [];
+  const coach = {
+    submit: () => ({ code: "unused" }),
+    act: () => ({ code: "unused" }),
+    retryExport: () => ({ code: "unused" }),
+    status: () => ({ code: "unused" }),
+    attemptStatus: () => ({ code: "COACHING_RECOVERABLE", recovery: { attemptId: "eligible", revision: 1 } }),
+    retryDraft: (recovery: { attemptId: string; revision: number }) => {
+      recoveries.push(recovery);
+      return Promise.resolve({ code: "COACHING_READY" });
+    },
+  };
+  const app = createHttpApp({
+    origin, writeToken: "test-write", readToken: "test-read", coach,
+    assets: { html: "", stylesheet: "", script: "" },
+  });
+  t.after(() => app.close());
+  const route = "/api/draft-recovery";
+  const post = (token: string, payload: Record<string, unknown>) => app.inject({
+    method: "POST", url: route, headers: { ...host, authorization: `Bearer ${token}` }, payload,
+  });
+  const status = await app.inject({
+    method: "GET", url: `${route}?attemptId=eligible`, headers: { ...host, authorization: "Bearer test-read" },
+  });
+  assert.equal(status.statusCode, 200);
+  assert.deepEqual(status.json(), { code: "COACHING_RECOVERABLE", recovery: { attemptId: "eligible", revision: 1 } });
+  assert.equal((await post("test-read", { attemptId: "eligible", revision: 1 })).statusCode, 403);
+  assert.equal((await post("test-write", { attemptId: "eligible", revision: 1, preference: "actions" })).statusCode, 400);
+  assert.deepEqual(recoveries, []);
+  const retried = await post("test-write", { attemptId: "eligible", revision: 1 });
+  assert.equal(retried.statusCode, 200);
+  assert.deepEqual(retried.json(), { code: "COACHING_READY" });
+  assert.deepEqual(recoveries, [{ attemptId: "eligible", revision: 1 }]);
 });
 
 test("authentication denials report fixed local reasons and retain the public response", async (t) => {
@@ -207,6 +245,7 @@ test("new cards disclose transfer choices after prediction and grade the submitt
   for (const [answer, correct] of [["before-interrupt", false], ["after-approval", true]] as const) {
     const database = openStore(":memory:");
     const coach = createCoach({
+      draftOwner: { pid: process.pid, isRunning: () => true },
       store: database.store, draft: draftFromSamples, exportCard: () => ({ filename: "note.md" }),
     });
     const app = createHttpApp({
@@ -244,6 +283,7 @@ test("public reads and prediction responses use current excerpts independently o
   assert.ok(citation);
   const database = openStore(":memory:");
   const coach = createCoach({
+    draftOwner: { pid: process.pid, isRunning: () => true },
     store: database.store,
     draft: () => ({ ...draft, evidence: [{ ...citation, excerpt: "unverified persisted text" }] }),
     exportCard: () => ({ filename: "note.md" }),
@@ -261,8 +301,8 @@ test("public reads and prediction responses use current excerpts independently o
     method: "GET", url: "/api/practice", headers: { ...host, authorization: "Bearer test-read" },
   });
 
-  coach.submit(attempt);
-  const initial = coach.submit({ ...attempt, attemptId: "attempt-2", exerciseId: "q-resume" }).card;
+  await coach.submit(attempt);
+  const initial = (await coach.submit({ ...attempt, attemptId: "attempt-2", exerciseId: "q-resume" })).card;
   assert.ok(initial);
   const hidden = (await read()).json().card;
   assert.equal(hidden.evidence[0].excerpt, undefined);
@@ -279,4 +319,40 @@ test("public reads and prediction responses use current excerpts independently o
   available = false;
   assert.equal((await predict()).json().card.evidence[0].excerpt, undefined);
   assert.equal((await read()).json().card.evidence[0].excerpt, undefined);
+});
+
+function deferred<T>() {
+  let resolve: (value: T) => void = () => { throw new Error("uninitialized deferred promise"); };
+  const promise = new Promise<T>((finish) => { resolve = finish; });
+  return { promise, resolve };
+}
+
+test("an eligible attempt waits for the asynchronous draft before returning the card", { timeout: 5000 }, async (t) => {
+  const database = openStore(":memory:");
+  const pending = deferred<ReturnType<typeof draftFromSamples>>();
+  const requested = deferred<Parameters<typeof draftFromSamples>[0]>();
+  const coach = createCoach({
+    draftOwner: { pid: process.pid, isRunning: () => true },
+    store: database.store,
+    draft: (input) => { requested.resolve(input); return pending.promise; },
+    exportCard: () => ({ filename: "note.md" }),
+  });
+  const app = createHttpApp({
+    origin, coach, writeToken: "test-write", readToken: "test-read",
+    assets: { html: "", script: "", stylesheet: "" },
+  });
+  t.after(async () => { await app.close(); database.close(); });
+  const headers = { ...host, authorization: "Bearer test-write" };
+  const post = (payload: object) => app.inject({ method: "POST", url: "/api/attempts", headers, payload });
+
+  assert.deepEqual((await post(attempt)).json(), { code: "ATTEMPT_RECORDED" });
+  const eligible = { ...attempt, attemptId: "async-attempt-2", exerciseId: "q-resume" };
+  const opening = post(eligible).then((response) => response);
+  const draftInput = await requested.promise;
+  assert.deepEqual((await post(eligible)).json(), { code: "COACHING_PENDING" });
+  assert.deepEqual(coach.status(), { code: "NO_PRACTICE" });
+  pending.resolve(draftFromSamples(draftInput));
+  const response = await opening;
+  assert.equal(response.json().code, "COACHING_READY");
+  assert.equal(response.json().card.phase, "prediction");
 });
